@@ -2,12 +2,27 @@ import SwiftUI
 import UIKit
 
 /// 崩溃日志详情：上面是判读摘要，下面可以展开看原始 JSON
+///
+/// 接受任意路径，不只限于扫描到的条目 —— 这样导入的外部 .ips 也能看。
 struct DetailView: View {
-    let entry: CrashEntry
+    let path: String
+    let title: String
+
+    init(entry: CrashEntry) {
+        self.path = entry.path
+        self.title = entry.name
+    }
+
+    init(path: String, title: String) {
+        self.path = path
+        self.title = title
+    }
+
     @State private var text: String = ""
     @State private var showShare = false
     @State private var analysis: CrashAnalysis?
     @State private var showRaw = false
+    @State private var loadFailed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +42,7 @@ struct DetailView: View {
                 Spacer()
             }
         }
-        .navigationTitle(entry.name)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -49,18 +64,19 @@ struct DetailView: View {
             }
         }
         .sheet(isPresented: $showShare) {
-            ActivityView(items: [URL(fileURLWithPath: entry.path)])
+            ActivityView(items: [URL(fileURLWithPath: path)])
         }
         .onAppear {
-            let path = entry.path
+            let p = path
             DispatchQueue.global(qos: .userInitiated).async {
-                let a = CrashAnalysis.analyze(path: path)
-                let t = (try? String(contentsOfFile: path, encoding: .utf8))
-                    ?? (try? String(contentsOfFile: path, encoding: .isoLatin1))
+                let a = CrashAnalysis.analyze(path: p)
+                let t = (try? String(contentsOfFile: p, encoding: .utf8))
+                    ?? (try? String(contentsOfFile: p, encoding: .isoLatin1))
                     ?? "（读取失败）"
                 DispatchQueue.main.async {
                     analysis = a
                     text = t
+                    loadFailed = (a == nil) && text.hasPrefix("（读取失败")
                 }
             }
         }
@@ -138,7 +154,7 @@ struct DetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
-                Text("这些判读是根据异常类型、进程归属、存活时长和崩溃栈自动得出的。"
+                Text("判读根据异常类型、进程归属、存活时长和崩溃栈自动得出。"
                      + "点右上角可看原始内容。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)

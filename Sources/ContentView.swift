@@ -20,6 +20,12 @@ struct ContentView: View {
     @State private var exportError: String? = nil
     @State private var confirmingBatchDelete = false
 
+    // 时间筛选 / 统计 / 导入
+    @State private var range: TimeRange = .all
+    @State private var showStats = false
+    @State private var showImported = false
+    @State private var importedCount = 0
+
     // 检查更新
     @State private var checkingUpdate = false
     @State private var updateInfo: Updater.Info?
@@ -33,6 +39,11 @@ struct ContentView: View {
 
     private var filtered: [CrashEntry] {
         var list = entries
+
+        if let s = range.start {
+            list = list.filter { $0.date >= s }
+        }
+
         if let a = selectedApp {
             list = list.filter { $0.appName == a }
         }
@@ -104,6 +115,18 @@ struct ContentView: View {
                         }
                         .disabled(checkingUpdate)
                         Button {
+                            showStats = true
+                        } label: {
+                            Label("统计", systemImage: "chart.bar")
+                        }
+                        .disabled(entries.isEmpty)
+                        Button {
+                            showImported = true
+                        } label: {
+                            Label("导入的日志" + (importedCount > 0 ? " (\(importedCount))" : ""),
+                                  systemImage: "square.and.arrow.down")
+                        }
+                        Button {
                             showSelfLog = true
                         } label: {
                             Label("自身日志", systemImage: "clock.arrow.circlepath")
@@ -151,6 +174,14 @@ struct ContentView: View {
             .sheet(isPresented: $showSelfLog) {
                 SelfLogView()
             }
+            .sheet(isPresented: $showStats) {
+                StatsView(entries: entries)
+            }
+            .sheet(isPresented: $showImported, onDismiss: {
+                importedCount = ImportedStore.shared.count
+            }) {
+                ImportedView()
+            }
             .alert("上次可能是崩溃退出", isPresented: $showCrashWarning) {
                 Button("查看自身日志") { showSelfLog = true }
                 Button("知道了", role: .cancel) {}
@@ -180,6 +211,20 @@ struct ContentView: View {
 
     private var listView: some View {
         List {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(TimeRange.allCases) { r in
+                            chip(r.rawValue, active: range == r) {
+                                range = r
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 2, trailing: 8))
+            }
+
             if apps.count > 1 {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -195,7 +240,7 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 4)
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 8, trailing: 8))
                 }
             }
 
@@ -456,6 +501,7 @@ struct ContentView: View {
     /// 首次出现：扫日志 + 检查上次是否崩溃
     private func onFirstAppear() {
         reload()
+        importedCount = ImportedStore.shared.count
 
         if SelfCrash.shared.previousRunCrashed {
             SelfCrash.shared.breadcrumb("检测到上次异常结束，已提示用户")
