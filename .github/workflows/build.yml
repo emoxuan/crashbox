@@ -183,6 +183,8 @@ jobs:
           files: ${{ runner.temp }}/${{ env.IPA_NAME }}
           fail_on_unmatched_files: true
           draft: false
-          prerelease: true
+          # 必须 false：prerelease 会被 /releases/latest 忽略，
+          # 那样 App 检查更新拿不到 tag，也没法拼下载地址。
+          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

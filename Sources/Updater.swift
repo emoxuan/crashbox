@@ -72,53 +72,81 @@ final class Updater {
     }
 
     func check(completion: @escaping (Result<Info, Error>) -> Void) {
-        guard let url = URL(string: "https://github.com/\(Self.repo)/releases/latest") else {
+        // 优先用 GitHub API 的 /releases 列表
+        //
+        // 为什么不用网页的 /releases/latest：
+        // 它依赖「latest release」的内部判断，实测在 tag 名不规范、
+        // 或者 release 曾被标成 prerelease 之后，会 302 到 /releases
+        // 而不是具体的 tag 页，取不到版本号。
+        //
+        // API 直接返回列表，自己挑第一个非 prerelease、非 draft 的，行为确定。
+        // 匿名限流 60 次/小时，检查更新是低频操作，够用。
+        checkViaAPI(completion: completion)
+    }
+
+    private func checkViaAPI(completion: @escaping (Result<Info, Error>) -> Void) {
+        guard let url = URL(string:
+            "https://api.github.com/repos/\(Self.repo)/releases?per_page=10") else {
             completion(.failure(CheckError.parseFailed))
             return
         }
 
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 20
-        // 不跟随跳转，只读 302 的 Location
-        let session = URLSession(configuration: cfg,
-                                 delegate: NoRedirect(),
-                                 delegateQueue: nil)
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 20
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("CrashBox", forHTTPHeaderField: "User-Agent")
 
-        session.dataTask(with: url) { _, resp, err in
+        URLSession.shared.dataTask(with: req) { data, resp, err in
             if let e = err as NSError? {
                 completion(.failure(CheckError.network(Self.describe(e))))
                 return
             }
-            guard let http = resp as? HTTPURLResponse else {
-                completion(.failure(CheckError.parseFailed))
+
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+
+            // 限流时给个明确说法，别让用户以为是网络坏了
+            if code == 403 || code == 429 {
+                completion(.failure(CheckError.network(
+                    "GitHub 接口限流了，请过一会儿再试")))
                 return
             }
 
-            guard let loc = http.value(forHTTPHeaderField: "Location"),
-                  let tag = loc.components(separatedBy: "/releases/tag/").last,
-                  !tag.isEmpty else {
+            guard code == 200, let d = data,
+                  let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else {
+                completion(.failure(CheckError.network("GitHub 返回异常（HTTP \(code)）")))
+                return
+            }
+
+            // 挑第一个可用的：非 draft、非 prerelease
+            var picked: [String: Any]?
+            for item in list {
+                let draft = item["draft"] as? Bool ?? false
+                let pre = item["prerelease"] as? Bool ?? false
+                if !draft && !pre {
+                    picked = item
+                    break
+                }
+            }
+
+            guard let rel = picked,
+                  let tag = rel["tag_name"] as? String, !tag.isEmpty else {
                 completion(.failure(CheckError.noRelease))
                 return
             }
 
-            let tagStr = tag.removingPercentEncoding ?? tag
-            let latest = Self.parseVersion(from: tagStr)
+            let latest = Self.parseVersion(from: tag)
             let newer = Self.isNewer(latest, than: Self.currentVersion)
 
-            let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tagStr)")
+            let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tag)")
                 ?? URL(string: "https://github.com/\(Self.repo)/releases")!
 
-            // 下载地址可以按固定规则拼出来：
-            //   .../releases/download/<tag>/<tag>.ipa
-            //
-            // 这要求构建时把 tag 名和 IPA 文件名写成同一个字符串，
-            // workflow 里已经对齐（BASE_NAME 同时用作 tag_name 和文件名）。
+            // 下载地址规则：tag 名 == IPA 文件名（去掉 .ipa）
             let ipa = URL(string:
-                "https://github.com/\(Self.repo)/releases/download/\(tagStr)/\(tagStr).ipa")
+                "https://github.com/\(Self.repo)/releases/download/\(tag)/\(tag).ipa")
 
             completion(.success(Info(
                 latestVersion: latest,
-                latestTag: tagStr,
+                latestTag: tag,
                 releasePage: pageURL,
                 ipaURL: ipa,
                 isNewer: newer
@@ -169,16 +197,5 @@ final class Updater {
     /// 打开某次构建的详情页
     func openReleasePage(_ url: URL) {
         UIApplication.shared.open(url)
-    }
-}
-
-/// 阻止 URLSession 自动跟随跳转，以便读 Location
-final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession,
-                    task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }
