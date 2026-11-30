@@ -47,6 +47,76 @@ final class CrashScanner {
         ]
     }
 
+    /// 目录状态，给环境检查页用
+    ///
+    /// 为什么要区分「不存在」和「读不到」：
+    /// 不同 iOS 版本的日志目录不一样，symptoms 这种在某些版本上本来就没有。
+    /// 用 ❌ 显示会让人以为权限坏了，其实是正常的。
+    struct DirStatus: Identifiable {
+        let path: String
+        /// 路径存在（能 stat 到）
+        let exists: Bool
+        /// 能列出内容（权限够）
+        let readable: Bool
+        /// 该目录下的 .ips / .crash 文件数
+        let fileCount: Int
+        /// 是否与前面某个路径指向同一个真实目录
+        /// （/var 是 /private/var 的符号链接，两串写法会指向同一处）
+        let duplicateOf: String?
+
+        var id: String { path }
+
+        /// 三态：有文件 / 空 / 不存在
+        var state: State {
+            if !exists { return .missing }
+            if !readable { return .denied }
+            return fileCount > 0 ? .hasFiles : .empty
+        }
+
+        enum State {
+            case hasFiles       // 有日志，正常
+            case empty          // 目录在但是空的
+            case missing        // 目录不存在（某些 iOS 版本正常）
+            case denied         // 存在但读不了（权限问题）
+        }
+    }
+
+    /// 逐个检查扫描路径的实际状态
+    func dirStatuses() -> [DirStatus] {
+        let fm = FileManager.default
+        var out: [DirStatus] = []
+        var seenReal: [String: String] = [:]     // 真实路径 -> 首次出现的原始写法
+
+        for path in searchDirs {
+            let exists = fm.fileExists(atPath: path)
+            var readable = false
+            var count = 0
+
+            if exists {
+                if let items = try? fm.contentsOfDirectory(atPath: path) {
+                    readable = true
+                    count = items.filter {
+                        let l = $0.lowercased()
+                        return l.hasSuffix(".ips") || l.hasSuffix(".crash")
+                    }.count
+                }
+            }
+
+            // 解析符号链接，识别重复
+            let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            var dup: String?
+            if let first = seenReal[real] {
+                dup = first
+            } else {
+                seenReal[real] = path
+            }
+
+            out.append(DirStatus(path: path, exists: exists, readable: readable,
+                                 fileCount: count, duplicateOf: dup))
+        }
+        return out
+    }
+
     /// 扫描全部崩溃日志，按时间倒序
     func scan() -> [CrashEntry] {
         var out: [CrashEntry] = []

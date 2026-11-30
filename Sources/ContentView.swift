@@ -476,6 +476,8 @@ struct EnvironmentView: View {
         (try? FileManager.default.contentsOfDirectory(atPath: "/var/mobile")) != nil
     }
 
+    @State private var statuses: [CrashScanner.DirStatus] = []
+
     var body: some View {
         NavigationStack {
             List {
@@ -488,18 +490,15 @@ struct EnvironmentView: View {
                     Text("两项都应为「可读」。若不可读，说明沙盒没关掉——确认是用 TrollStore 安装的，并且构建时 ldid 注入了 entitlements。")
                 }
 
-                Section("扫描路径") {
-                    ForEach(CrashScanner.shared.searchDirs, id: \.self) { d in
-                        let exists = FileManager.default.fileExists(atPath: d)
-                        HStack(spacing: 6) {
-                            Image(systemName: exists ? "checkmark.circle.fill" : "xmark.circle")
-                                .font(.caption2)
-                                .foregroundStyle(exists ? .green : .secondary)
-                            Text(d)
-                                .font(.system(size: 10, design: .monospaced))
-                                .lineLimit(2)
-                        }
+
+                Section {
+                    ForEach(statuses) { st in
+                        row(st)
                     }
+                } header: {
+                    Text("扫描路径")
+                } footer: {
+                    Text(footerText)
                 }
 
                 Section("说明") {
@@ -514,7 +513,92 @@ struct EnvironmentView: View {
                     Button("关闭") { dismiss() }
                 }
             }
+            .onAppear {
+                statuses = CrashScanner.shared.dirStatuses()
+            }
         }
+    }
+
+    // MARK: - 路径行
+
+    @ViewBuilder
+    private func row(_ st: CrashScanner.DirStatus) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: icon(st))
+                    .font(.caption2)
+                    .foregroundStyle(tint(st))
+
+                Text(st.path)
+                    .font(.system(size: 10, design: .monospaced))
+                    .lineLimit(2)
+
+                Spacer(minLength: 4)
+
+                Text(label(st))
+                    .font(.caption2)
+                    .foregroundStyle(tint(st))
+            }
+
+            // 重复路径单独说明，避免让人以为有两份
+            if st.duplicateOf != nil {
+                Text("与上面同一目录（/var 是 /private/var 的符号链接）")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 18)
+            } else if st.state == .missing {
+                Text("这个 iOS 版本没有此目录，正常")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 18)
+            }
+        }
+    }
+
+    private func icon(_ st: CrashScanner.DirStatus) -> String {
+        switch st.state {
+        case .hasFiles: return "checkmark.circle.fill"
+        case .empty:    return "circle.dashed"
+        case .missing:  return "minus.circle"
+        case .denied:   return "xmark.circle.fill"
+        }
+    }
+
+    private func tint(_ st: CrashScanner.DirStatus) -> Color {
+        switch st.state {
+        case .hasFiles: return .green
+        case .empty:    return .orange
+        case .missing:  return .secondary
+        case .denied:   return .red
+        }
+    }
+
+    private func label(_ st: CrashScanner.DirStatus) -> String {
+        if st.duplicateOf != nil { return "重复" }
+        switch st.state {
+        case .hasFiles: return "\(st.fileCount) 个"
+        case .empty:    return "空"
+        case .missing:  return "不存在"
+        case .denied:   return "读不到"
+        }
+    }
+
+    private var footerText: String {
+        let total = statuses.filter { $0.duplicateOf == nil }.reduce(0) { $0 + $1.fileCount }
+        let denied = statuses.filter { $0.state == .denied }.count
+
+        if denied > 0 {
+            return "有 \(denied) 个目录存在但读不到，说明权限不完整。"
+        }
+        if total == 0 {
+            return "所有目录都读到了，但没有 .ips 文件。可能系统还没记录过崩溃，或者已经被清理。"
+        }
+
+        return [
+            "「不存在」是正常的——不同 iOS 版本的日志目录不一样。",
+            "「重复」表示两个路径指向同一目录（/var 是 /private/var 的符号链接），不是两份数据。",
+            "共找到 \(total) 个崩溃日志文件。",
+        ].joined(separator: "\n")
     }
 }
 
