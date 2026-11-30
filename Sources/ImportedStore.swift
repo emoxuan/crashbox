@@ -58,7 +58,13 @@ struct ImportedStore {
             || headText.contains("\"bundleID\"")
             || headText.contains("\"bug_type\"")
 
-        guard looksValid else {
+        if !looksValid {
+            // 只警告不拒绝：有些日志的头部字段跟预期不同，
+            // 但正文仍是可解析的 JSON，硬拒会误伤。
+            //
+            // 注意：这里不能用 `guard ... else { #if DEBUG print(...) #endif }`，
+            // Release 构建时 #if DEBUG 被剔除，guard 体变成空块，
+            // 编译器会报 'guard' body must not fall through。
             #if DEBUG
             print("[Import] 文件头不匹配，仍继续: \(headText.prefix(200))")
             #endif
