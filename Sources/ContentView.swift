@@ -13,6 +13,13 @@ struct ContentView: View {
     @State private var showSelfLog = false
     @State private var showCrashWarning = false
 
+    // 多选（批量导出 / 批量删除）
+    @State private var selectMode = false
+    @State private var selected = Set<String>()
+    @State private var exportPayload: SharePayload? = nil
+    @State private var exportError: String? = nil
+    @State private var confirmingBatchDelete = false
+
     // 检查更新
     @State private var checkingUpdate = false
     @State private var updateInfo: Updater.Info?
@@ -35,7 +42,10 @@ struct ContentView: View {
                 $0.appName.lowercased().contains(q) ||
                 $0.name.lowercased().contains(q) ||
                 $0.exceptionType.lowercased().contains(q) ||
-                $0.signal.lowercased().contains(q)
+                $0.signal.lowercased().contains(q) ||
+                $0.topFrame.lowercased().contains(q) ||
+                $0.bundleID.lowercased().contains(q) ||
+                $0.appVersion.lowercased().contains(q)
             }
         }
         return list
@@ -56,10 +66,27 @@ struct ContentView: View {
             .searchable(text: $search, prompt: "搜应用名 / 异常类型")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        reload()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
+                    if selectMode {
+                        Button("完成") {
+                            selectMode = false
+                            selected.removeAll()
+                        }
+                    } else {
+                        Menu {
+                            Button {
+                                reload()
+                            } label: {
+                                Label("刷新", systemImage: "arrow.clockwise")
+                            }
+                            Button {
+                                selectMode = true
+                            } label: {
+                                Label("选择多条", systemImage: "checklist")
+                            }
+                            .disabled(entries.isEmpty)
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
                 }
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -93,6 +120,27 @@ struct ContentView: View {
             }
             .sheet(item: $showShare) { p in
                 ActivityView(items: [URL(fileURLWithPath: p.path)])
+            }
+            .sheet(item: $exportPayload) { p in
+                ActivityView(items: [URL(fileURLWithPath: p.path)])
+            }
+            .alert("导出失败", isPresented: Binding(
+                get: { exportError != nil },
+                set: { if !$0 { exportError = nil } }
+            )) {
+                Button("好", role: .cancel) { exportError = nil }
+            } message: {
+                Text(exportError ?? "")
+            }
+            .confirmationDialog("删除 \(selected.count) 个崩溃日志？",
+                                isPresented: $confirmingBatchDelete,
+                                titleVisibility: .visible) {
+                Button("删除", role: .destructive) {
+                    doDelete(Array(selected))
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除后无法恢复。系统也会自己清理旧日志，通常不必手动删。")
             }
             .sheet(isPresented: $showEnv) {
                 EnvironmentView()
@@ -153,30 +201,95 @@ struct ContentView: View {
 
             Section {
                 ForEach(filtered, id: \.path) { e in
-                    NavigationLink {
-                        DetailView(entry: e)
-                    } label: {
-                        row(e)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            try? FileManager.default.removeItem(atPath: e.path)
-                            reload()
-                        } label: {
-                            Label("删除", systemImage: "trash")
-                        }
+                    if selectMode {
                         Button {
-                            showShare = SharePayload(path: e.path)
+                            if selected.contains(e.path) {
+                                selected.remove(e.path)
+                            } else {
+                                selected.insert(e.path)
+                            }
                         } label: {
-                            Label("导出", systemImage: "square.and.arrow.up")
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: selected.contains(e.path)
+                                      ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected.contains(e.path)
+                                                     ? Color.accentColor : Color.secondary)
+                                    .padding(.top, 2)
+                                row(e)
+                            }
                         }
-                        .tint(.blue)
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            DetailView(entry: e)
+                        } label: {
+                            row(e)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                try? FileManager.default.removeItem(atPath: e.path)
+                                reload()
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                            Button {
+                                showShare = SharePayload(path: e.path)
+                            } label: {
+                                Label("导出", systemImage: "square.and.arrow.up")
+                            }
+                            .tint(.blue)
+                        }
                     }
                 }
             } header: {
-                Text("共 \(filtered.count) 个" + (selectedApp == nil ? "" : " · \(shortName(selectedApp!))"))
+                if selectMode {
+                    HStack {
+                        Text("已选 \(selected.count) / \(filtered.count)")
+                        Spacer()
+                        Button(selected.count == filtered.count ? "取消全选" : "全选") {
+                            if selected.count == filtered.count {
+                                selected.removeAll()
+                            } else {
+                                selected = Set(filtered.map { $0.path })
+                            }
+                        }
+                        .font(.caption)
+                        .textCase(nil)
+                    }
+                } else {
+                    Text("共 \(filtered.count) 个" + (selectedApp == nil ? "" : " · \(shortName(selectedApp!))"))
+                }
             } footer: {
-                Text("左滑可导出或删除。点进去看完整内容。")
+                if selectMode {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !selected.isEmpty {
+                            HStack(spacing: 10) {
+                                Button {
+                                    doExport(Array(selected))
+                                } label: {
+                                    Label("导出 \(selected.count) 个", systemImage: "square.and.arrow.up")
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+
+                                Button(role: .destructive) {
+                                    confirmingBatchDelete = true
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .tint(.red)
+                            }
+                        } else {
+                            Text("点条目选中，可批量导出或删除。")
+                        }
+                    }
+                } else {
+                    Text("左滑可导出或删除。点进去看判读摘要。")
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -350,6 +463,31 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - 批量操作
+
+    private func doExport(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        SelfCrash.shared.breadcrumb("导出 \(paths.count) 个日志")
+
+        do {
+            let url = try CrashExporter.exportTarget(paths: paths)
+            exportPayload = SharePayload(path: url.path)
+        } catch {
+            exportError = error.localizedDescription
+        }
+    }
+
+    private func doDelete(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        SelfCrash.shared.breadcrumb("删除 \(paths.count) 个日志")
+        for p in paths {
+            try? FileManager.default.removeItem(atPath: p)
+        }
+        selected.removeAll()
+        selectMode = false
+        reload()
+    }
+
     private func reload() {
         SelfCrash.shared.breadcrumb("扫描崩溃日志")
         loading = true
@@ -365,69 +503,6 @@ struct ContentView: View {
 }
 
 // MARK: - 详情
-
-struct DetailView: View {
-    let entry: CrashEntry
-    @State private var text: String = ""
-    @State private var showShare = false
-
-    var body: some View {
-        // 用 UITextView 而不是 SwiftUI 的 Text + 双向 ScrollView。
-        //
-        // 之前那样写有个隐蔽 bug：ScrollView([.horizontal, .vertical])
-        // 里的 .frame(maxWidth: .infinity) 拿不到确定宽度，文字宽度算成 0，
-        // 整页看起来就是一片空白。跟当初图片预览踩的是同一个坑。
-        //
-        // UITextView 自带滚动、选取、等宽字体，行为确定，不受这个影响。
-        TextViewRepresentable(text: text)
-            .navigationTitle(entry.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showShare = true
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                }
-            }
-            .sheet(isPresented: $showShare) {
-                ActivityView(items: [URL(fileURLWithPath: entry.path)])
-            }
-            .onAppear(perform: load)
-    }
-
-    private func load() {
-        // 崩溃日志有时不是纯 UTF-8（老 .crash 可能是 UTF-16 或混合编码），
-        // 逐个试，最后一个兜底用「不管编码强行读」。
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: entry.path) else {
-            text = "（文件不存在）"
-            return
-        }
-
-        if let s = try? String(contentsOfFile: entry.path, encoding: .utf8), !s.isEmpty {
-            text = s
-            return
-        }
-        if let s = try? String(contentsOfFile: entry.path, encoding: .utf16), !s.isEmpty {
-            text = s
-            return
-        }
-        if let s = try? String(contentsOfFile: entry.path, encoding: .isoLatin1), !s.isEmpty {
-            text = s
-            return
-        }
-        if let d = fm.contents(atPath: entry.path), !d.isEmpty {
-            text = String(decoding: d, as: UTF8.self)
-            if text.isEmpty {
-                text = "（无法解析，原始大小 \(d.count) 字节）"
-            }
-            return
-        }
-        text = "（读取失败）"
-    }
-}
 
 /// 把 UITextView 包给 SwiftUI 用
 struct TextViewRepresentable: UIViewRepresentable {
