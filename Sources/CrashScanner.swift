@@ -122,7 +122,17 @@ final class CrashScanner {
 
         // 只读前 64KB，头部信息足够了
         let data = handle.readData(ofLength: 64 * 1024)
-        guard let text = String(data: data, encoding: .utf8) else { return result }
+        guard !data.isEmpty else { return result }
+
+        // 不是所有 .ips 都是纯 UTF-8，逐个兜底
+        let text: String
+        if let s = String(data: data, encoding: .utf8) {
+            text = s
+        } else if let s = String(data: data, encoding: .isoLatin1) {
+            text = s
+        } else {
+            text = String(decoding: data, as: UTF8.self)
+        }
 
         let lines = text.components(separatedBy: "\n")
         guard let first = lines.first else { return result }

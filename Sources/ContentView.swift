@@ -254,29 +254,91 @@ struct DetailView: View {
     @State private var showShare = false
 
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
-            Text(text.isEmpty ? "读取中…" : text)
-                .font(.system(size: 9.5, design: .monospaced))
-                .textSelection(.enabled)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .navigationTitle(entry.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showShare = true
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
+        // 用 UITextView 而不是 SwiftUI 的 Text + 双向 ScrollView。
+        //
+        // 之前那样写有个隐蔽 bug：ScrollView([.horizontal, .vertical])
+        // 里的 .frame(maxWidth: .infinity) 拿不到确定宽度，文字宽度算成 0，
+        // 整页看起来就是一片空白。跟当初图片预览踩的是同一个坑。
+        //
+        // UITextView 自带滚动、选取、等宽字体，行为确定，不受这个影响。
+        TextViewRepresentable(text: text)
+            .navigationTitle(entry.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showShare = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
                 }
             }
+            .sheet(isPresented: $showShare) {
+                ActivityView(items: [URL(fileURLWithPath: entry.path)])
+            }
+            .onAppear(perform: load)
+    }
+
+    private func load() {
+        // 崩溃日志有时不是纯 UTF-8（老 .crash 可能是 UTF-16 或混合编码），
+        // 逐个试，最后一个兜底用「不管编码强行读」。
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: entry.path) else {
+            text = "（文件不存在）"
+            return
         }
-        .sheet(isPresented: $showShare) {
-            ActivityView(items: [URL(fileURLWithPath: entry.path)])
+
+        if let s = try? String(contentsOfFile: entry.path, encoding: .utf8), !s.isEmpty {
+            text = s
+            return
         }
-        .onAppear {
-            text = (try? String(contentsOfFile: entry.path, encoding: .utf8)) ?? "（读取失败）"
+        if let s = try? String(contentsOfFile: entry.path, encoding: .utf16), !s.isEmpty {
+            text = s
+            return
+        }
+        if let s = try? String(contentsOfFile: entry.path, encoding: .isoLatin1), !s.isEmpty {
+            text = s
+            return
+        }
+        if let d = fm.contents(atPath: entry.path), !d.isEmpty {
+            text = String(decoding: d, as: UTF8.self)
+            if text.isEmpty {
+                text = "（无法解析，原始大小 \(d.count) 字节）"
+            }
+            return
+        }
+        text = "（读取失败）"
+    }
+}
+
+/// 把 UITextView 包给 SwiftUI 用
+struct TextViewRepresentable: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.alwaysBounceVertical = true
+        tv.alwaysBounceHorizontal = true
+        tv.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 20, right: 8)
+        tv.backgroundColor = .systemBackground
+
+        // 字号小一点，一行能放更多列；关掉自动换行，
+        // 让长行横向滚动（崩溃日志缩进多，换行反而看不清层次）
+        let font = UIFont(name: "Menlo", size: 9.5)
+            ?? UIFont.monospacedSystemFont(ofSize: 9.5, weight: .regular)
+        tv.font = font
+        tv.textContainer.widthTracksTextView = false
+        tv.textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.text = text
+        return tv
+    }
+
+    func updateUIView(_ tv: UITextView, context: Context) {
+        if tv.text != text {
+            tv.text = text
+            tv.setContentOffset(.zero, animated: false)
         }
     }
 }
