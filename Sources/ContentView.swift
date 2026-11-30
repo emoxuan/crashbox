@@ -10,6 +10,8 @@ struct ContentView: View {
     @State private var showShare: SharePayload? = nil
     @State private var showEnv = false
     @State private var showAbout = false
+    @State private var showSelfLog = false
+    @State private var showCrashWarning = false
 
     // 检查更新
     @State private var checkingUpdate = false
@@ -75,6 +77,11 @@ struct ContentView: View {
                         }
                         .disabled(checkingUpdate)
                         Button {
+                            showSelfLog = true
+                        } label: {
+                            Label("自身日志", systemImage: "clock.arrow.circlepath")
+                        }
+                        Button {
                             showAbout = true
                         } label: {
                             Label("关于", systemImage: "info.circle")
@@ -93,6 +100,15 @@ struct ContentView: View {
             .sheet(isPresented: $showAbout) {
                 AboutView(onCheckUpdate: checkUpdate, checking: checkingUpdate)
             }
+            .sheet(isPresented: $showSelfLog) {
+                SelfLogView()
+            }
+            .alert("上次可能是崩溃退出", isPresented: $showCrashWarning) {
+                Button("查看自身日志") { showSelfLog = true }
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text("CrashBox 上次没有正常结束。自身日志里能看到崩溃前的操作轨迹，配合系统崩溃日志一起看。")
+            }
             .alert(updateTitle, isPresented: $showUpdateAlert) {
                 if let info = updateInfo, info.isNewer {
                     Button("用 TrollStore 安装") {
@@ -108,7 +124,7 @@ struct ContentView: View {
             } message: {
                 Text(updateMessage)
             }
-            .onAppear(perform: reload)
+            .onAppear(perform: onFirstAppear)
         }
     }
 
@@ -280,6 +296,7 @@ struct ContentView: View {
 
     private func checkUpdate() {
         guard !checkingUpdate else { return }
+        SelfCrash.shared.breadcrumb("检查更新")
         checkingUpdate = true
 
         Updater.shared.check { result in
@@ -323,13 +340,25 @@ struct ContentView: View {
         }
     }
 
+    /// 首次出现：扫日志 + 检查上次是否崩溃
+    private func onFirstAppear() {
+        reload()
+
+        if SelfCrash.shared.previousRunCrashed {
+            SelfCrash.shared.breadcrumb("检测到上次异常结束，已提示用户")
+            showCrashWarning = true
+        }
+    }
+
     private func reload() {
+        SelfCrash.shared.breadcrumb("扫描崩溃日志")
         loading = true
         DispatchQueue.global(qos: .userInitiated).async {
             let list = CrashScanner.shared.scan()
             DispatchQueue.main.async {
                 entries = list
                 loading = false
+                SelfCrash.shared.breadcrumb("扫描完成，共 \(list.count) 条")
             }
         }
     }
