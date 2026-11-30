@@ -117,40 +117,56 @@ final class Updater {
                 return
             }
 
-            // 挑第一个可用的：非 draft、非 prerelease
-            var picked: [String: Any]?
-            for item in list {
-                let draft = item["draft"] as? Bool ?? false
-                let pre = item["prerelease"] as? Bool ?? false
-                if !draft && !pre {
-                    picked = item
-                    break
-                }
+            // API 返回的顺序不保证按时间，自己按 created_at 倒序排
+            let sorted = list.sorted { a, b in
+                let da = a["created_at"] as? String ?? ""
+                let db = b["created_at"] as? String ?? ""
+                return da > db      // ISO8601 字符串可直接字典序比较
             }
 
-            guard let rel = picked,
-                  let tag = rel["tag_name"] as? String, !tag.isEmpty else {
-                completion(.failure(CheckError.noRelease))
+            // 挑第一个可用的 release，并从中找 .ipa 附件
+            //
+            // 不按固定规则拼下载地址 —— 那要求 tag 名和文件名完全一致，
+            // 历史版本没遵守（老的叫 build-xxxx，附件叫 CrashBox-vX.Y.Z-...ipa）。
+            // 直接用 API 返回的 browser_download_url，任何命名都能用。
+            for rel in sorted {
+                let draft = rel["draft"] as? Bool ?? false
+                let pre = rel["prerelease"] as? Bool ?? false
+                if draft || pre { continue }
+
+                guard let tag = rel["tag_name"] as? String, !tag.isEmpty else { continue }
+                guard let assets = rel["assets"] as? [[String: Any]] else { continue }
+
+                // 找 .ipa 附件
+                var ipaURL: URL?
+                for a in assets {
+                    guard let name = a["name"] as? String,
+                          name.lowercased().hasSuffix(".ipa"),
+                          let urlStr = a["browser_download_url"] as? String,
+                          let u = URL(string: urlStr) else { continue }
+                    ipaURL = u
+                    break
+                }
+
+                // 没有 IPA 附件的 release 跳过（可能是纯说明版本）
+                guard let ipa = ipaURL else { continue }
+
+                let latest = Self.parseVersion(from: tag)
+                let newer = Self.isNewer(latest, than: Self.currentVersion)
+                let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tag)")
+                    ?? URL(string: "https://github.com/\(Self.repo)/releases")!
+
+                completion(.success(Info(
+                    latestVersion: latest,
+                    latestTag: tag,
+                    releasePage: pageURL,
+                    ipaURL: ipa,
+                    isNewer: newer
+                )))
                 return
             }
 
-            let latest = Self.parseVersion(from: tag)
-            let newer = Self.isNewer(latest, than: Self.currentVersion)
-
-            let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tag)")
-                ?? URL(string: "https://github.com/\(Self.repo)/releases")!
-
-            // 下载地址规则：tag 名 == IPA 文件名（去掉 .ipa）
-            let ipa = URL(string:
-                "https://github.com/\(Self.repo)/releases/download/\(tag)/\(tag).ipa")
-
-            completion(.success(Info(
-                latestVersion: latest,
-                latestTag: tag,
-                releasePage: pageURL,
-                ipaURL: ipa,
-                isNewer: newer
-            )))
+            completion(.failure(CheckError.noRelease))
         }.resume()
     }
 
