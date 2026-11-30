@@ -1,0 +1,68 @@
+name: CrashBox
+options:
+  bundleIdPrefix: com.emoxuan
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    # 全部关闭签名：TrollStore 安装时用假根证书重签
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    DEVELOPMENT_TEAM: ""
+    SWIFT_VERSION: "5.0"
+
+targets:
+  CrashBox:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources
+        excludes:
+          - "Info.plist"
+      - path: Assets.xcassets
+        buildPhase: resources
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: CrashBox
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    entitlements:
+      path: Entitlements/CrashBox.entitlements
+      properties:
+        # 关闭沙盒才能读 /var/mobile/Library/Logs/CrashReporter
+        # TrollStore 官方 README 的 Unsandboxing 章节推荐第三种写法
+        com.apple.private.security.no-sandbox: true
+        platform-application: true
+        # 关沙盒后仍需能访问自己的数据容器
+        com.apple.private.security.storage.AppDataContainers: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.emoxuan.crashbox
+        PRODUCT_NAME: CrashBox
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+
+schemes:
+  CrashBox:
+    build:
+      targets:
+        CrashBox: all
+    run:
+      config: Debug
+    archive:
+      config: Release

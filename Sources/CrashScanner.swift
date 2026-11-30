@@ -1,0 +1,179 @@
+import UIKit
+
+/// 一条崩溃记录
+struct CrashEntry {
+    let path: String
+    let name: String
+    let appName: String
+    let date: Date
+    let size: UInt64
+    /// 从 .ips 第一行 JSON 里解出来的元数据（可能为空）
+    let bundleID: String
+    let appVersion: String
+    /// 崩溃类型，如 EXC_BAD_ACCESS / SIGSEGV
+    let exceptionType: String
+    let signal: String
+    /// 崩溃线程的第一帧（最有用的一行）
+    let topFrame: String
+
+    var sizeText: String {
+        ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+
+    var dateText: String {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm:ss"
+        return f.string(from: date)
+    }
+}
+
+/// 扫描崩溃日志目录
+///
+/// 关沙盒后可以读系统目录。这里列多个候选路径，
+/// 因为不同 iOS 版本位置略有差异。
+final class CrashScanner {
+
+    static let shared = CrashScanner()
+
+    /// 常见崩溃日志目录
+    var searchDirs: [String] {
+        [
+            "/var/mobile/Library/Logs/CrashReporter",
+            "/private/var/mobile/Library/Logs/CrashReporter",
+            "/var/mobile/Library/Logs/CrashReporter/DiagnosticLogs",
+            "/private/var/mobile/Library/Logs/CrashReporter/DiagnosticLogs",
+            "/var/mobile/Library/Logs/CrashReporter/DiagnosticLogs/symptoms",
+            "/var/mobile/Library/Logs/CrashReporter/Retired",
+        ]
+    }
+
+    /// 扫描全部崩溃日志，按时间倒序
+    func scan() -> [CrashEntry] {
+        var out: [CrashEntry] = []
+        let fm = FileManager.default
+
+        for dir in searchDirs {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: dir, isDirectory: &isDir), isDir.boolValue else {
+                continue
+            }
+            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+
+            for name in items {
+                let lower = name.lowercased()
+                guard lower.hasSuffix(".ips") || lower.hasSuffix(".crash") else { continue }
+
+                let full = (dir as NSString).appendingPathComponent(name)
+                guard let attr = try? fm.attributesOfItem(atPath: full) else { continue }
+
+                let size = (attr[.size] as? NSNumber)?.uint64Value ?? 0
+                let date = (attr[.modificationDate] as? Date) ?? Date()
+
+                let meta = Self.parseHeader(path: full)
+                out.append(CrashEntry(
+                    path: full,
+                    name: name,
+                    appName: meta.appName.isEmpty ? Self.appNameFromFileName(name) : meta.appName,
+                    date: meta.timestamp ?? date,
+                    size: size,
+                    bundleID: meta.bundleID,
+                    appVersion: meta.appVersion,
+                    exceptionType: meta.exceptionType,
+                    signal: meta.signal,
+                    topFrame: meta.topFrame
+                ))
+            }
+        }
+
+        // 同一文件可能在多个候选目录里出现，按 path 去重
+        var seen = Set<String>()
+        out = out.filter { seen.insert($0.path).inserted }
+
+        out.sort { $0.date > $1.date }
+        return out
+    }
+
+    static func appNameFromFileName(_ name: String) -> String {
+        // LocationSimulation-2026-11-30-230433.ips → LocationSimulation
+        var base = name
+        for ext in [".ips", ".crash"] where base.lowercased().hasSuffix(ext) {
+            base = String(base.dropLast(ext.count))
+        }
+        // 去掉末尾的日期段：-YYYY-MM-DD-HHMMSS
+        let parts = base.components(separatedBy: "-")
+        if parts.count >= 4 {
+            return parts.dropLast(4).joined(separator: "-")
+        }
+        return base
+    }
+
+    /// 解析 .ips 头部
+    ///
+    /// 格式：第一行是一个 JSON（元数据），后面是正文 JSON。
+    /// 老版本 .crash 是纯文本，这里做兼容。
+    static func parseHeader(path: String) -> (
+        appName: String, bundleID: String, appVersion: String,
+        timestamp: Date?, exceptionType: String, signal: String, topFrame: String
+    ) {
+        var result: (String, String, String, Date?, String, String, String) = ("", "", "", nil, "", "", "")
+
+        guard let handle = FileHandle(forReadingAtPath: path) else { return result }
+        defer { try? handle.close() }
+
+        // 只读前 64KB，头部信息足够了
+        let data = handle.readData(ofLength: 64 * 1024)
+        guard let text = String(data: data, encoding: .utf8) else { return result }
+
+        let lines = text.components(separatedBy: "\n")
+        guard let first = lines.first else { return result }
+
+        // 第一行 JSON
+        if let d = first.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            result.0 = obj["app_name"] as? String ?? ""
+            result.1 = obj["bundleID"] as? String ?? obj["app_name"] as? String ?? ""
+            result.2 = obj["app_version"] as? String ?? ""
+
+            if let ts = obj["timestamp"] as? String {
+                let f = DateFormatter()
+                f.dateFormat = "yyyy-MM-dd HH:mm:ss.SS Z"
+                f.locale = Locale(identifier: "en_US_POSIX")
+                if let d = f.date(from: ts) {
+                    result.3 = d
+                } else {
+                    // 退回宽松解析
+                    let f2 = DateFormatter()
+                    f2.dateFormat = "yyyy-MM-dd HH:mm:ss.SS Z"
+                    result.3 = f2.date(from: ts)
+                }
+            }
+        }
+
+        // 正文里找 exception 和第一帧
+        if let range = text.range(of: "\"exception\"") {
+            let tail = text[range.lowerBound...].prefix(600)
+            if let m = tail.range(of: "\"type\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression) {
+                let s = String(tail[m]).replacingOccurrences(of: "\"type\"", with: "")
+                    .replacingOccurrences(of: ":", with: "")
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+                result.4 = s
+            }
+            if let m = tail.range(of: "\"signal\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression) {
+                let s = String(tail[m]).replacingOccurrences(of: "\"signal\"", with: "")
+                    .replacingOccurrences(of: ":", with: "")
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+                result.5 = s
+            }
+        }
+
+        // 找第一个带 symbol 的帧（通常是崩溃点附近）
+        if let m = text.range(of: "\"symbol\"\\s*:\\s*\"([^\"]{4,80})\"", options: .regularExpression) {
+            let s = String(text[m]).replacingOccurrences(of: "\"symbol\"", with: "")
+                .replacingOccurrences(of: ":", with: "")
+                .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+            result.6 = s
+        }
+
+        return result
+    }
+}

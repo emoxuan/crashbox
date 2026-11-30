@@ -1,0 +1,6 @@
+*.ipa
+*.log
+.DS_Store
+Thumbs.db
+_*.py
+_*.ps1

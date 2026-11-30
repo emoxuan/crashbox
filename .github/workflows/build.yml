@@ -1,0 +1,183 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'Entitlements/**'
+      - 'Assets.xcassets/**'
+      - 'project.yml'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: 显示环境
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: 缓存 XcodeGen
+        uses: actions/cache@v6
+        with:
+          path: ~/xcodegen-dist
+          key: xcodegen-2.49.0-${{ runner.os }}-${{ runner.arch }}-v2
+
+      - name: 准备 XcodeGen
+        run: |
+          set -euo pipefail
+          DIST="$HOME/xcodegen-dist"
+          if [ ! -x "$DIST/bin/xcodegen" ]; then
+            rm -rf "$DIST" "$RUNNER_TEMP/xg"
+            mkdir -p "$RUNNER_TEMP/xg"
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+            mkdir -p "$HOME"
+            mv "$RUNNER_TEMP/xg/xcodegen" "$DIST"
+            chmod +x "$DIST/bin/xcodegen"
+          fi
+          echo "$DIST/bin" >> "$GITHUB_PATH"
+          export PATH="$DIST/bin:$PATH"
+          xcodegen --version
+
+      - name: 生成工程
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -list -project CrashBox.xcodeproj
+
+      - name: 编译
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/build.log"
+          set +e
+          xcodebuild \
+            -project CrashBox.xcodeproj \
+            -scheme CrashBox \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/CrashBox.xcarchive" \
+            clean archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RC" -ne 0 ]; then
+            echo "=========== 编译失败 ==========="
+            grep -E "error:" "$LOG" | head -20 | while IFS= read -r line; do
+              echo "::error::$(echo "$line" | sed 's/^ *//')"
+            done
+            grep -n -E "error:" "$LOG" | head -3 | while IFS=: read -r ln rest; do
+              sed -n "$((ln>5?ln-5:1)),$((ln+5))p" "$LOG"
+            done
+            exit 1
+          fi
+
+      - name: 注入 entitlements（ldid）
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/CrashBox.xcarchive/Products/Applications/CrashBox.app"
+          [ -d "$APP" ] || { echo "::error::未找到 app bundle"; exit 1; }
+
+          LDID="$RUNNER_TEMP/ldid"
+          curl -fsSL -o "$LDID" \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64
+          chmod +x "$LDID"
+
+          ENT="Entitlements/CrashBox.entitlements"
+          [ -f "$ENT" ] || { echo "::error::缺少 $ENT"; exit 1; }
+
+          echo "--- entitlements 内容 ---"
+          cat "$ENT"
+
+          for key in "no-sandbox" "platform-application" "AppDataContainers"; do
+            if ! grep -q "$key" "$ENT"; then
+              echo "::error::$ENT 缺少 $key，关闭沙盒不会生效"
+              exit 1
+            fi
+          done
+
+          echo "--- 注入 ---"
+          "$LDID" -S"$ENT" "$APP/CrashBox"
+
+          echo "--- 校验 ---"
+          if ! "$LDID" -e "$APP/CrashBox" 2>/dev/null | grep -q 'no-sandbox'; then
+            echo "::error::no-sandbox 未写入二进制"
+            exit 1
+          fi
+          echo "✅ entitlements 已写入"
+
+      - name: 打包 IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/CrashBox.xcarchive/Products/Applications/CrashBox.app"
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
+          SHA_SHORT=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          NAME="CrashBox-v${VERSION}-b${BUILD}-${SHA_SHORT}.ipa"
+
+          STAGE="$RUNNER_TEMP/stage"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/"
+          cd "$STAGE"
+          zip -qry "$RUNNER_TEMP/$NAME" Payload
+          cd -
+
+          ls -lh "$RUNNER_TEMP/$NAME"
+          echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "SHA_SHORT=$SHA_SHORT" >> "$GITHUB_ENV"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: CrashBox-${{ env.SHA_SHORT }}
+          path: ${{ runner.temp }}/${{ env.IPA_NAME }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 发布
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ env.SHA_SHORT }}
+          name: build-${{ env.SHA_SHORT }}
+          body: |
+            ## CrashBox
+
+            查看并导出 iOS 系统崩溃日志，**任意 App** 的都能看，不只是某一个。
+
+            ### 用法
+
+            1. 用 TrollStore 安装本 IPA
+            2. 打开 CrashBox，自动列出所有崩溃日志
+            3. 顶部按 App 名筛选，或搜索异常类型
+            4. 左滑某条可**导出**（分享到微信/文件/邮件）或删除
+            5. 点进去看完整内容，也可导出
+
+            ### 前提
+
+            **必须用 TrollStore 安装**。它需要 `com.apple.private.security.no-sandbox` 才能读
+            `/var/mobile/Library/Logs/CrashReporter`，普通签名装不了。
+
+            装好后如果列表是空的，点左上角听诊器图标做环境检查。
+          files: ${{ runner.temp }}/${{ env.IPA_NAME }}
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

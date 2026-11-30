@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 关闭沙盒，才能读 /var/mobile/Library/Logs/CrashReporter。
+	     TrollStore README 的 Unsandboxing 章节给出三种方式，
+	     这里用推荐的那一种（保留自己的数据容器）。
+
+	     构建时用 ldid -S 打进二进制，TrollStore 安装会保留。 -->
+	<key>com.apple.private.security.no-sandbox</key>
+	<true/>
+	<key>platform-application</key>
+	<true/>
+	<key>com.apple.private.security.storage.AppDataContainers</key>
+	<true/>
+</dict>
+</plist>
