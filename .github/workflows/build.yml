@@ -130,7 +130,11 @@ jobs:
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
           SHA_SHORT=$(echo "${GITHUB_SHA}" | cut -c1-7)
-          NAME="CrashBox-v${VERSION}-b${BUILD}-${SHA_SHORT}.ipa"
+          # BASE_NAME 与 tag_name 保持一致，
+          # 这样 App 里能按固定规则拼出下载地址：
+          #   .../releases/download/<tag>/<tag>.ipa
+          BASE_NAME="CrashBox-v${VERSION}-b${BUILD}-${SHA_SHORT}"
+          NAME="${BASE_NAME}.ipa"
 
           STAGE="$RUNNER_TEMP/stage"
           mkdir -p "$STAGE/Payload"
@@ -141,12 +145,13 @@ jobs:
 
           ls -lh "$RUNNER_TEMP/$NAME"
           echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "BASE_NAME=$BASE_NAME" >> "$GITHUB_ENV"
           echo "SHA_SHORT=$SHA_SHORT" >> "$GITHUB_ENV"
 
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:
-          name: CrashBox-${{ env.SHA_SHORT }}
+          name: ${{ env.BASE_NAME }}
           path: ${{ runner.temp }}/${{ env.IPA_NAME }}
           if-no-files-found: error
           retention-days: 14
@@ -154,8 +159,8 @@ jobs:
       - name: 发布
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ env.SHA_SHORT }}
-          name: build-${{ env.SHA_SHORT }}
+          tag_name: ${{ env.BASE_NAME }}
+          name: ${{ env.BASE_NAME }}
           body: |
             ## CrashBox
 

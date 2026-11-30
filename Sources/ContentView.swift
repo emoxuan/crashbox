@@ -95,6 +95,9 @@ struct ContentView: View {
             }
             .alert(updateTitle, isPresented: $showUpdateAlert) {
                 if let info = updateInfo, info.isNewer {
+                    Button("用 TrollStore 安装") {
+                        installUpdate(info)
+                    }
                     Button("打开 Release 页面") {
                         Updater.shared.openReleasePage(info.releasePage)
                     }
@@ -287,7 +290,7 @@ struct ContentView: View {
                     updateInfo = info
                     if info.isNewer {
                         updateTitle = "发现新版本 \(info.latestVersion)"
-                        updateMessage = "当前 \(Updater.currentVersion)，最新 \(info.latestVersion)。\n\n点「打开 Release 页面」下载新 IPA，用 TrollStore 覆盖安装即可，配置不会丢。"
+                        updateMessage = "当前 \(Updater.currentVersion)，最新 \(info.latestVersion)。\n\n点「用 TrollStore 安装」会直接调起 TrollStore 覆盖安装，配置和数据不会丢。"
                     } else {
                         updateTitle = "已是最新"
                         updateMessage = "当前版本 \(Updater.currentVersion)（build \(Updater.currentBuild)）"
@@ -299,6 +302,24 @@ struct ContentView: View {
                 }
                 showUpdateAlert = true
             }
+        }
+    }
+
+    // MARK: - 更新安装
+
+    /// 点「用 TrollStore 安装」
+    ///
+    /// 成功调起就交给 TrollStore 处理；调不起来（没装、scheme 被关、
+    /// 版本太老）就退回到打开 Release 页面，不让用户卡住。
+    private func installUpdate(_ info: Updater.Info) {
+        guard let ipa = info.ipaURL else {
+            Updater.shared.openReleasePage(info.releasePage)
+            return
+        }
+        if !Updater.shared.installWithTrollStore(ipaURL: ipa) {
+            updateTitle = "无法调起 TrollStore"
+            updateMessage = "可能是 TrollStore 里 URL Scheme 没开启，或重建图标缓存没做。已为你打开 Release 页面，可手动下载安装。"
+            Updater.shared.openReleasePage(info.releasePage)
         }
     }
 

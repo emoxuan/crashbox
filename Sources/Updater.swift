@@ -108,15 +108,19 @@ final class Updater {
             let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tagStr)")
                 ?? URL(string: "https://github.com/\(Self.repo)/releases")!
 
-            // Release 里的 IPA 命名规则是 CrashBox-v<ver>-b<build>-<sha>.ipa，
-            // 名字里带构建号，没法从 tag 直接拼出来，
-            // 所以用 releases/latest/download/ 的固定入口不行。
-            // 这里改成打开 Release 页面让用户点，更稳。
+            // 下载地址可以按固定规则拼出来：
+            //   .../releases/download/<tag>/<tag>.ipa
+            //
+            // 这要求构建时把 tag 名和 IPA 文件名写成同一个字符串，
+            // workflow 里已经对齐（BASE_NAME 同时用作 tag_name 和文件名）。
+            let ipa = URL(string:
+                "https://github.com/\(Self.repo)/releases/download/\(tagStr)/\(tagStr).ipa")
+
             completion(.success(Info(
                 latestVersion: latest,
                 latestTag: tagStr,
                 releasePage: pageURL,
-                ipaURL: nil,
+                ipaURL: ipa,
                 isNewer: newer
             )))
         }.resume()
@@ -129,6 +133,29 @@ final class Updater {
         case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost: return "连不上 GitHub"
         default: return e.localizedDescription
         }
+    }
+
+    // MARK: - 安装
+
+    /// 调 TrollStore 的 URL Scheme 直接安装
+    ///
+    /// apple-magnifier://install?url=<IPA 直链>
+    ///
+    /// TrollStore 1.3+ 支持，会走它自己的安装流程，可覆盖安装。
+    /// 前提是 TrollStore 设置里 URL Scheme Enabled 打开，
+    /// 且改完开关后做过一次 Rebuild Now（重建图标缓存），
+    /// 否则这个 scheme 还指向系统的「放大器」。
+    @discardableResult
+    func installWithTrollStore(ipaURL: URL) -> Bool {
+        var comps = URLComponents()
+        comps.scheme = "apple-magnifier"
+        comps.host = "install"
+        comps.queryItems = [URLQueryItem(name: "url", value: ipaURL.absoluteString)]
+        guard let u = comps.url else { return false }
+
+        guard UIApplication.shared.canOpenURL(u) else { return false }
+        UIApplication.shared.open(u)
+        return true
     }
 
     // MARK: - 打开
