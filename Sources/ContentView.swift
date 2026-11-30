@@ -9,6 +9,14 @@ struct ContentView: View {
     @State private var selectedApp: String? = nil
     @State private var showShare: SharePayload? = nil
     @State private var showEnv = false
+    @State private var showAbout = false
+
+    // 检查更新
+    @State private var checkingUpdate = false
+    @State private var updateInfo: Updater.Info?
+    @State private var showUpdateAlert = false
+    @State private var updateTitle = ""
+    @State private var updateMessage = ""
 
     private var apps: [String] {
         Array(Set(entries.map { $0.appName }.filter { !$0.isEmpty })).sorted()
@@ -53,10 +61,26 @@ struct ContentView: View {
                     }
                 }
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        showEnv = true
+                    Menu {
+                        Button {
+                            showEnv = true
+                        } label: {
+                            Label("环境检查", systemImage: "stethoscope")
+                        }
+                        Button {
+                            checkUpdate()
+                        } label: {
+                            Label(checkingUpdate ? "检查中…" : "检查更新",
+                                  systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(checkingUpdate)
+                        Button {
+                            showAbout = true
+                        } label: {
+                            Label("关于", systemImage: "info.circle")
+                        }
                     } label: {
-                        Image(systemName: "stethoscope")
+                        Image(systemName: "ellipsis.circle")
                     }
                 }
             }
@@ -65,6 +89,21 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showEnv) {
                 EnvironmentView()
+            }
+            .sheet(isPresented: $showAbout) {
+                AboutView(onCheckUpdate: checkUpdate, checking: checkingUpdate)
+            }
+            .alert(updateTitle, isPresented: $showUpdateAlert) {
+                if let info = updateInfo, info.isNewer {
+                    Button("打开 Release 页面") {
+                        Updater.shared.openReleasePage(info.releasePage)
+                    }
+                    Button("以后再说", role: .cancel) {}
+                } else {
+                    Button("好", role: .cancel) {}
+                }
+            } message: {
+                Text(updateMessage)
             }
             .onAppear(perform: reload)
         }
@@ -231,6 +270,35 @@ struct ContentView: View {
                     .padding(.top, 4)
             }
             .padding(20)
+        }
+    }
+
+    // MARK: - 检查更新
+
+    private func checkUpdate() {
+        guard !checkingUpdate else { return }
+        checkingUpdate = true
+
+        Updater.shared.check { result in
+            DispatchQueue.main.async {
+                checkingUpdate = false
+                switch result {
+                case .success(let info):
+                    updateInfo = info
+                    if info.isNewer {
+                        updateTitle = "发现新版本 \(info.latestVersion)"
+                        updateMessage = "当前 \(Updater.currentVersion)，最新 \(info.latestVersion)。\n\n点「打开 Release 页面」下载新 IPA，用 TrollStore 覆盖安装即可，配置不会丢。"
+                    } else {
+                        updateTitle = "已是最新"
+                        updateMessage = "当前版本 \(Updater.currentVersion)（build \(Updater.currentBuild)）"
+                    }
+                case .failure(let e):
+                    updateInfo = nil
+                    updateTitle = "检查失败"
+                    updateMessage = e.localizedDescription
+                }
+                showUpdateAlert = true
+            }
         }
     }
 
