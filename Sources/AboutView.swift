@@ -47,6 +47,23 @@ struct AboutView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        AppIconPickerView()
+                    } label: {
+                        HStack {
+                            Image(systemName: "app.dashed")
+                            Text("App 图标")
+                            Spacer()
+                            Text("4 种")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("外观")
+                }
+
+                Section {
                     Button {
                         Updater.shared.openReleases()
                     } label: {
