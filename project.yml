@@ -29,7 +29,7 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: CrashBox
-        CFBundleShortVersionString: "1.6.2"
+        CFBundleShortVersionString: "1.7.0"
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: ""
@@ -59,6 +59,27 @@ targets:
             AppIcon-Slate:
               CFBundleIconFiles:
                 - AppIcon-Slate
+            AppIcon-Indigo:
+              CFBundleIconFiles:
+                - AppIcon-Indigo
+            AppIcon-Violet:
+              CFBundleIconFiles:
+                - AppIcon-Violet
+            AppIcon-Teal:
+              CFBundleIconFiles:
+                - AppIcon-Teal
+            AppIcon-Forest:
+              CFBundleIconFiles:
+                - AppIcon-Forest
+            AppIcon-Ember:
+              CFBundleIconFiles:
+                - AppIcon-Ember
+            AppIcon-Rose:
+              CFBundleIconFiles:
+                - AppIcon-Rose
+            AppIcon-Steel:
+              CFBundleIconFiles:
+                - AppIcon-Steel
     entitlements:
       path: Entitlements/CrashBox.entitlements
       properties:
@@ -77,7 +98,7 @@ targets:
         # 导致 setAlternateIconName 报 "找不到图标"。
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.6.2"
+        MARKETING_VERSION: "1.7.0"
         CURRENT_PROJECT_VERSION: "1"
 
 schemes:
