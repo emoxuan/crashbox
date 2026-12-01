@@ -82,8 +82,17 @@ enum AppIconOption: String, CaseIterable, Identifiable {
     /// 选择器里显示的预览图（imageset 名）
     var previewAsset: String {
         switch self {
-        case .ink: return "IconPreviewDefault"
-        default:   return "IconPreview" + String(rawValue.dropFirst())
+        case .ink:      return "IconPreviewDefault"
+        case .deep:     return "IconPreviewDeep"
+        case .charcoal: return "IconPreviewCharcoal"
+        case .slate:    return "IconPreviewSlate"
+        case .indigo:   return "IconPreviewIndigo"
+        case .violet:   return "IconPreviewViolet"
+        case .teal:     return "IconPreviewTeal"
+        case .forest:   return "IconPreviewForest"
+        case .ember:    return "IconPreviewEmber"
+        case .rose:     return "IconPreviewRose"
+        case .steel:    return "IconPreviewSteel"
         }
     }
 
@@ -207,6 +216,9 @@ struct AppIconPickerView: View {
             }
             .contentShape(Rectangle())
         }
+        // List 里的 Button 会继承 accentColor，把标题也染成蓝色。
+        // plain 样式让文字保持 .primary，只在右侧勾选处用 .tint。
+        .buttonStyle(.plain)
         .disabled(switcher.switching)
     }
 }
