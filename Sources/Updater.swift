@@ -71,18 +71,129 @@ final class Updater {
         }
     }
 
+    /// 检查更新
+    ///
+    /// **先走 atom feed，失败再退回 API。**
+    ///
+    /// 为什么改：GitHub REST API 匿名限流是 **60 次/小时/IP**，
+    /// 而且是**按 IP 共享**的 —— 同一个出口（家庭宽带、公司、运营商 NAT）
+    /// 下所有设备共用一个配额。
+    /// 实测本机已经跑到 `remaining: 0`，直接 403。
+    ///
+    /// `releases.atom` 是网页的 RSS 订阅源：
+    ///   - 完全不限流（走的是普通网页分发，不是 API）
+    ///   - 返回最新的 release，含 tag 名和发布时间
+    ///   - 缺点：**不含 assets 列表**，拿不到 browser_download_url
+    ///
+    /// 但我们自己的命名是固定的：
+    ///   tag      = CrashBox-v1.8.4-b1-ba9c403
+    ///   文件名   = CrashBox-v1.8.4-b1-ba9c403.ipa
+    /// 所以 tag 名就能推出下载地址，不需要 assets 列表。
+    ///
+    /// 只有在 tag 推导失败或 atom 也不可用时，才退回 API（消耗配额）。
     func check(completion: @escaping (Result<Info, Error>) -> Void) {
-        // 优先用 GitHub API 的 /releases 列表
-        //
-        // 为什么不用网页的 /releases/latest：
-        // 它依赖「latest release」的内部判断，实测在 tag 名不规范、
-        // 或者 release 曾被标成 prerelease 之后，会 302 到 /releases
-        // 而不是具体的 tag 页，取不到版本号。
-        //
-        // API 直接返回列表，自己挑第一个非 prerelease、非 draft 的，行为确定。
-        // 匿名限流 60 次/小时，检查更新是低频操作，够用。
-        checkViaAPI(completion: completion)
+        checkViaAtom { [weak self] r in
+            switch r {
+            case .success(let info):
+                completion(.success(info))
+            case .failure(let e):
+                // atom 退出时记一笔，方便从抓包日志看出走了哪条路
+                AppLog.w(AppLog.Cat.http,
+                         "atom 方式不可用（\(e.localizedDescription)），退回 API")
+                self?.checkViaAPI(completion: completion)
+            }
+        }
     }
+
+    // MARK: - atom（不限流）
+
+    private func checkViaAtom(completion: @escaping (Result<Info, Error>) -> Void) {
+        guard let url = URL(string:
+            "https://github.com/\(Self.repo)/releases.atom") else {
+            completion(.failure(CheckError.parseFailed))
+            return
+        }
+
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 20
+        req.setValue("CrashBox", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/atom+xml", forHTTPHeaderField: "Accept")
+
+        AppLog.i(AppLog.Cat.http, "检查更新 → GET \(url.absoluteString)  (atom)")
+
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            if let e = err as NSError? {
+                AppLog.error(AppLog.Cat.http, "atom 网络错误", e)
+                completion(.failure(CheckError.network(Self.describe(e))))
+                return
+            }
+
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            AppLog.i(AppLog.Cat.http, "atom ← 状态码 \(code)")
+
+            guard code == 200, let d = data,
+                  let xml = String(data: d, encoding: .utf8) else {
+                AppLog.e(AppLog.Cat.http, "atom 返回异常 code=\(code)")
+                completion(.failure(CheckError.network("atom 返回异常（HTTP \(code)）")))
+                return
+            }
+
+            // 取第一个 <entry> 的 <title> 作为 tag
+            //
+            // 不用 XMLParser —— atom 结构简单固定，正则够用且不引入状态机。
+            // 标题里的特殊字符是 HTML entity，这里 tag 只有字母数字和 -
+            guard let tag = Self.firstEntryTitle(in: xml) else {
+                AppLog.e(AppLog.Cat.http, "atom 里没解析到 release 标题")
+                completion(.failure(CheckError.parseFailed))
+                return
+            }
+
+            AppLog.i(AppLog.Cat.http, "atom 首个 release: \(tag)")
+
+            let latest = Self.parseVersion(from: tag)
+            let newer = Self.isNewer(latest, than: Self.currentVersion)
+
+            // 按命名规律拼下载地址
+            guard let ipa = URL(string:
+                "https://github.com/\(Self.repo)/releases/download/\(tag)/\(tag).ipa"),
+                  let page = URL(string:
+                "https://github.com/\(Self.repo)/releases/tag/\(tag)") else {
+                completion(.failure(CheckError.parseFailed))
+                return
+            }
+
+            AppLog.i(AppLog.Cat.http,
+                     "atom 选定 \(tag) → \(latest)，比当前 \(Self.currentVersion) 新? \(newer)")
+            AppLog.d(AppLog.Cat.http, "   推导的下载地址: \(ipa.absoluteString)")
+
+            completion(.success(Info(
+                latestVersion: latest,
+                latestTag: tag,
+                releasePage: page,
+                ipaURL: ipa,
+                isNewer: newer
+            )))
+        }.resume()
+    }
+
+    /// 从 atom 里取第一个 entry 的 title
+    ///
+    /// internal（不是 private）是为了让单元测试能直接验证解析逻辑 ——
+    /// 这块一旦解析错，检查更新就会报「已是最新」或拿到错误 tag。
+    static func firstEntryTitle(in xml: String) -> String? {
+        guard let entryRange = xml.range(of: "<entry>") else { return nil }
+        let tail = xml[entryRange.lowerBound...]
+        guard let titleRange = tail.range(of: "<title>") else { return nil }
+        guard let endRange = tail.range(of: "</title>",
+                                        range: titleRange.upperBound..<tail.endIndex) else {
+            return nil
+        }
+        let raw = String(tail[titleRange.upperBound..<endRange.lowerBound])
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
+    // MARK: - API（有配额，兜底用）
 
     private func checkViaAPI(completion: @escaping (Result<Info, Error>) -> Void) {
         guard let url = URL(string:

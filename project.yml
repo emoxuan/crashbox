@@ -47,7 +47,7 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: CrashBox
-        CFBundleShortVersionString: "1.8.4"
+        CFBundleShortVersionString: "1.9.0"
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: ""
@@ -55,6 +55,25 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # iPad 必须**单独**声明，而且要四个方向全给
+        #
+        # 为什么单独的 key 是必须的：
+        #   1. iPad 支持多任务（分屏/侧拉），系统要求「支持多任务的 iPad App
+        #      必须支持全部四个方向」。只给三个方向时，
+        #      iPad 会退回只按竖屏处理 —— 表现就是「只有竖屏，转不过来」。
+        #   2. 通用 key 会回退生效，但 iPad 的校验规则更严，
+        #      显式写 ~ipad 才稳。
+        #
+        # 三个方向（漏掉 PortraitUpsideDown）在多任务校验里算「不完整」。
+        # 我们本来就不想要倒置竖屏，但为了过 iPad 的规则必须列出来，
+        # 实际倒置竖屏在 iPad 上系统默认也不会转过去（除非用户手动）。
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # 明确不要求全屏 —— 让 iPad 走多任务模式，窗口可自由缩放/分屏
+        UIRequiresFullScreen: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # 调起 TrollStore 覆盖安装需要声明，否则 canOpenURL 返回 false
@@ -116,7 +135,7 @@ targets:
         # 导致 setAlternateIconName 报 "找不到图标"。
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.8.4"
+        MARKETING_VERSION: "1.9.0"
         CURRENT_PROJECT_VERSION: "1"
 
   # 单元测试 target
