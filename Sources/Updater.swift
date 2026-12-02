@@ -87,6 +87,7 @@ final class Updater {
     private func checkViaAPI(completion: @escaping (Result<Info, Error>) -> Void) {
         guard let url = URL(string:
             "https://api.github.com/repos/\(Self.repo)/releases?per_page=10") else {
+            AppLog.e(AppLog.Cat.http, "checkViaAPI: URL 构造失败")
             completion(.failure(CheckError.parseFailed))
             return
         }
@@ -96,16 +97,59 @@ final class Updater {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("CrashBox", forHTTPHeaderField: "User-Agent")
 
+        AppLog.i(AppLog.Cat.http, "检查更新 → GET \(url.absoluteString)")
+        AppLog.d(AppLog.Cat.http, "   Accept=application/vnd.github+json UA=CrashBox")
+        AppLog.d(AppLog.Cat.http, "   当前版本 \(Self.currentVersion) build \(Self.currentBuild)")
+
         URLSession.shared.dataTask(with: req) { data, resp, err in
             if let e = err as NSError? {
+                AppLog.error(AppLog.Cat.http, "检查更新网络错误", e)
+                if let u = e.userInfo[NSURLErrorFailingURLErrorKey] {
+                    AppLog.e(AppLog.Cat.http, "   failingURL=\(u)")
+                }
                 completion(.failure(CheckError.network(Self.describe(e))))
                 return
             }
 
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            AppLog.i(AppLog.Cat.http, "检查更新 ← 状态码 \(code)")
+
+            if let h = resp as? HTTPURLResponse {
+                for (k, v) in h.allHeaderFields {
+                    AppLog.d(AppLog.Cat.http, "   resp header \(k): \(v)")
+                }
+                // HTTPURLResponse.value(forHTTPHeaderField:) 在旧 SDK 上不一定有，
+                // 直接从 allHeaderFields 里捞，兼容性最稳
+                func header(_ name: String) -> String? {
+                    for (k, v) in h.allHeaderFields {
+                        if let key = k as? String,
+                           key.lowercased() == name.lowercased() {
+                            return "\(v)"
+                        }
+                    }
+                    return nil
+                }
+
+                if code == 403 || code == 429 {
+                    if let remaining = header("X-RateLimit-Remaining") {
+                        AppLog.w(AppLog.Cat.http, "   限流剩余额度: \(remaining)")
+                    }
+                    if let reset = header("X-RateLimit-Reset") {
+                        AppLog.w(AppLog.Cat.http, "   额度重置时间(epoch): \(reset)")
+                    }
+                }
+            }
+
+            if let d = data, !d.isEmpty {
+                let s = String(data: d, encoding: .utf8) ?? "(非 UTF-8)"
+                AppLog.i(AppLog.Cat.http, "   响应体 \(d.count) B: \(s.prefix(500))")
+            } else {
+                AppLog.w(AppLog.Cat.http, "   响应体为空")
+            }
 
             // 限流时给个明确说法，别让用户以为是网络坏了
             if code == 403 || code == 429 {
+                AppLog.e(AppLog.Cat.http, "GitHub 接口限流")
                 completion(.failure(CheckError.network(
                     "GitHub 接口限流了，请过一会儿再试")))
                 return
@@ -113,9 +157,12 @@ final class Updater {
 
             guard code == 200, let d = data,
                   let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else {
+                AppLog.e(AppLog.Cat.http, "GitHub 返回异常 code=\(code)，解析失败")
                 completion(.failure(CheckError.network("GitHub 返回异常（HTTP \(code)）")))
                 return
             }
+
+            AppLog.i(AppLog.Cat.http, "   解析到 \(list.count) 个 release")
 
             // API 返回的顺序不保证按时间，自己按 created_at 倒序排
             let sorted = list.sorted { a, b in
@@ -132,33 +179,58 @@ final class Updater {
             for rel in sorted {
                 let draft = rel["draft"] as? Bool ?? false
                 let pre = rel["prerelease"] as? Bool ?? false
-                if draft || pre { continue }
+                let tag = rel["tag_name"] as? String ?? "(无 tag)"
+                AppLog.d(AppLog.Cat.http,
+                         "   候选 release: \(tag) draft=\(draft) prerelease=\(pre)")
 
-                guard let tag = rel["tag_name"] as? String, !tag.isEmpty else { continue }
-                guard let assets = rel["assets"] as? [[String: Any]] else { continue }
+                if draft || pre {
+                    AppLog.d(AppLog.Cat.http, "     跳过（draft 或 prerelease）")
+                    continue
+                }
+
+                guard let tag2 = rel["tag_name"] as? String, !tag2.isEmpty else {
+                    AppLog.w(AppLog.Cat.http, "     跳过（tag 为空）")
+                    continue
+                }
+                guard let assets = rel["assets"] as? [[String: Any]] else {
+                    AppLog.w(AppLog.Cat.http, "     跳过（无 assets）")
+                    continue
+                }
+
+                AppLog.d(AppLog.Cat.http, "     assets \(assets.count) 个")
 
                 // 找 .ipa 附件
                 var ipaURL: URL?
                 for a in assets {
-                    guard let name = a["name"] as? String,
-                          name.lowercased().hasSuffix(".ipa"),
+                    let name = a["name"] as? String ?? "(无名)"
+                    guard name.lowercased().hasSuffix(".ipa"),
                           let urlStr = a["browser_download_url"] as? String,
-                          let u = URL(string: urlStr) else { continue }
+                          let u = URL(string: urlStr) else {
+                        AppLog.d(AppLog.Cat.http, "       资产 \(name) 不是 ipa，跳过")
+                        continue
+                    }
                     ipaURL = u
+                    AppLog.i(AppLog.Cat.http, "       命中 ipa: \(name)")
                     break
                 }
 
                 // 没有 IPA 附件的 release 跳过（可能是纯说明版本）
-                guard let ipa = ipaURL else { continue }
+                guard let ipa = ipaURL else {
+                    AppLog.w(AppLog.Cat.http, "     跳过（没有 .ipa 附件）")
+                    continue
+                }
 
-                let latest = Self.parseVersion(from: tag)
+                let latest = Self.parseVersion(from: tag2)
                 let newer = Self.isNewer(latest, than: Self.currentVersion)
-                let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tag)")
+                let pageURL = URL(string: "https://github.com/\(Self.repo)/releases/tag/\(tag2)")
                     ?? URL(string: "https://github.com/\(Self.repo)/releases")!
+
+                AppLog.i(AppLog.Cat.http,
+                         "   选定 \(tag2) → \(latest)，比当前 \(Self.currentVersion) 新? \(newer)")
 
                 completion(.success(Info(
                     latestVersion: latest,
-                    latestTag: tag,
+                    latestTag: tag2,
                     releasePage: pageURL,
                     ipaURL: ipa,
                     isNewer: newer
@@ -166,6 +238,7 @@ final class Updater {
                 return
             }
 
+            AppLog.e(AppLog.Cat.http, "   所有 release 都不合格（没有带 ipa 的非预发布版本）")
             completion(.failure(CheckError.noRelease))
         }.resume()
     }

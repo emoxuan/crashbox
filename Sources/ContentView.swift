@@ -11,13 +11,11 @@ struct ContentView: View {
     @State private var showEnv = false
     @State private var showAbout = false
     @State private var showSelfLog = false
-    @State private var showCrashWarning = false
 
     // 多选（批量导出 / 批量删除）
     @State private var selectMode = false
     @State private var selected = Set<String>()
     @State private var exportPayload: SharePayload? = nil
-    @State private var exportError: String? = nil
     @State private var confirmingBatchDelete = false
 
     // 时间筛选 / 统计 / 导入
@@ -29,9 +27,47 @@ struct ContentView: View {
     // 检查更新
     @State private var checkingUpdate = false
     @State private var updateInfo: Updater.Info?
-    @State private var showUpdateAlert = false
-    @State private var updateTitle = ""
-    @State private var updateMessage = ""
+
+    /// 统一提示通道
+    ///
+    /// 之前并排挂了 3 个 .alert，SwiftUI 只认一个，更新结果一直被吞。
+    /// 现在全部走这一个。
+    @State private var notice: Notice?
+
+    enum Notice: Equatable {
+        // Equatable 需要 Info 也能比较；这里只比较 tag 就够
+        case crashWarning
+        case update(title: String, message: String, info: Updater.Info?)
+        case plain(title: String, message: String)
+
+        static func == (a: Notice, b: Notice) -> Bool {
+            switch (a, b) {
+            case (.crashWarning, .crashWarning): return true
+            case let (.update(t1, m1, i1), .update(t2, m2, i2)):
+                return t1 == t2 && m1 == m2 && i1?.latestTag == i2?.latestTag
+            case let (.plain(t1, m1), .plain(t2, m2)):
+                return t1 == t2 && m1 == m2
+            default: return false
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .crashWarning: return "上次可能是崩溃退出"
+            case .update(let t, _, _): return t
+            case .plain(let t, _): return t
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .crashWarning:
+                return "CrashBox 上次没有正常结束。自身日志里能看到崩溃前的操作轨迹，配合系统崩溃日志一起看。"
+            case .update(_, let m, _): return m
+            case .plain(_, let m): return m
+            }
+        }
+    }
 
     private var apps: [String] {
         Array(Set(entries.map { $0.appName }.filter { !$0.isEmpty })).sorted()
@@ -147,13 +183,39 @@ struct ContentView: View {
             .sheet(item: $exportPayload) { p in
                 ActivityView(items: [URL(fileURLWithPath: p.path)])
             }
-            .alert("导出失败", isPresented: Binding(
-                get: { exportError != nil },
-                set: { if !$0 { exportError = nil } }
+            // 统一成一个 alert
+            //
+            // 之前这里并排挂了 3 个 .alert（导出失败 / 崩溃提醒 / 更新结果）。
+            // SwiftUI 在同一个视图上只保证**一个** alert 生效，
+            // 后挂的会顶掉先挂的 —— 所以「检查更新」的结果一直不弹，
+            // 用户只看到按钮变回原样，没有任何提示。
+            //
+            // 改成单一 alert + Notice 枚举驱动，三种情况共用一个通道。
+            .alert(notice?.title ?? "", isPresented: Binding(
+                get: { notice != nil },
+                set: { if !$0 { notice = nil } }
             )) {
-                Button("好", role: .cancel) { exportError = nil }
+                if let n = notice {
+                    switch n {
+                    case .crashWarning:
+                        Button("查看自身日志") { showSelfLog = true }
+                        Button("知道了", role: .cancel) {}
+                    case .update(_, _, let info):
+                        if let info, info.isNewer {
+                            Button("用 TrollStore 安装") { installUpdate(info) }
+                            Button("打开 Release 页面") {
+                                Updater.shared.openReleasePage(info.releasePage)
+                            }
+                            Button("以后再说", role: .cancel) {}
+                        } else {
+                            Button("好", role: .cancel) {}
+                        }
+                    case .plain:
+                        Button("好", role: .cancel) {}
+                    }
+                }
             } message: {
-                Text(exportError ?? "")
+                Text(notice?.message ?? "")
             }
             .confirmationDialog("删除 \(selected.count) 个崩溃日志？",
                                 isPresented: $confirmingBatchDelete,
@@ -181,27 +243,6 @@ struct ContentView: View {
                 importedCount = ImportedStore.shared.count
             }) {
                 ImportedView()
-            }
-            .alert("上次可能是崩溃退出", isPresented: $showCrashWarning) {
-                Button("查看自身日志") { showSelfLog = true }
-                Button("知道了", role: .cancel) {}
-            } message: {
-                Text("CrashBox 上次没有正常结束。自身日志里能看到崩溃前的操作轨迹，配合系统崩溃日志一起看。")
-            }
-            .alert(updateTitle, isPresented: $showUpdateAlert) {
-                if let info = updateInfo, info.isNewer {
-                    Button("用 TrollStore 安装") {
-                        installUpdate(info)
-                    }
-                    Button("打开 Release 页面") {
-                        Updater.shared.openReleasePage(info.releasePage)
-                    }
-                    Button("以后再说", role: .cancel) {}
-                } else {
-                    Button("好", role: .cancel) {}
-                }
-            } message: {
-                Text(updateMessage)
             }
             .onAppear(perform: onFirstAppear)
         }
@@ -457,25 +498,33 @@ struct ContentView: View {
         SelfCrash.shared.breadcrumb("检查更新")
         checkingUpdate = true
 
+        // 打一条抓包日志，检查更新的请求和结果也能事后查
+        AppLog.i(.http, "checkUpdate: GET https://api.github.com/repos/\(Updater.repo)/releases")
+
         Updater.shared.check { result in
             DispatchQueue.main.async {
                 checkingUpdate = false
                 switch result {
                 case .success(let info):
+                    AppLog.i(.http, "checkUpdate 成功: latest=\(info.latestVersion) tag=\(info.latestTag) newer=\(info.isNewer)")
                     updateInfo = info
                     if info.isNewer {
-                        updateTitle = "发现新版本 \(info.latestVersion)"
-                        updateMessage = "当前 \(Updater.currentVersion)，最新 \(info.latestVersion)。\n\n点「用 TrollStore 安装」会直接调起 TrollStore 覆盖安装，配置和数据不会丢。"
+                        notice = .update(
+                            title: "发现新版本 \(info.latestVersion)",
+                            message: "当前 \(Updater.currentVersion)，最新 \(info.latestVersion)。\n\n点「用 TrollStore 安装」会直接调起 TrollStore 覆盖安装，配置和数据不会丢。",
+                            info: info)
                     } else {
-                        updateTitle = "已是最新"
-                        updateMessage = "当前版本 \(Updater.currentVersion)（build \(Updater.currentBuild)）"
+                        notice = .update(
+                            title: "已是最新",
+                            message: "当前版本 \(Updater.currentVersion)（build \(Updater.currentBuild)）",
+                            info: info)
                     }
                 case .failure(let e):
+                    AppLog.e(.http, "checkUpdate 失败: \(e.localizedDescription)")
                     updateInfo = nil
-                    updateTitle = "检查失败"
-                    updateMessage = e.localizedDescription
+                    notice = .plain(title: "检查失败",
+                                    message: e.localizedDescription + "\n\n可以打开「关于 › 抓包日志」看这次请求的详情。")
                 }
-                showUpdateAlert = true
             }
         }
     }
@@ -492,8 +541,9 @@ struct ContentView: View {
             return
         }
         if !Updater.shared.installWithTrollStore(ipaURL: ipa) {
-            updateTitle = "无法调起 TrollStore"
-            updateMessage = "可能是 TrollStore 里 URL Scheme 没开启，或重建图标缓存没做。已为你打开 Release 页面，可手动下载安装。"
+            notice = .plain(
+                title: "无法调起 TrollStore",
+                message: "可能是 TrollStore 里 URL Scheme 没开启，或重建图标缓存没做。已为你打开 Release 页面，可手动下载安装。")
             Updater.shared.openReleasePage(info.releasePage)
         }
     }
@@ -505,7 +555,7 @@ struct ContentView: View {
 
         if SelfCrash.shared.previousRunCrashed {
             SelfCrash.shared.breadcrumb("检测到上次异常结束，已提示用户")
-            showCrashWarning = true
+            notice = .crashWarning
         }
     }
 
@@ -514,13 +564,21 @@ struct ContentView: View {
     private func doExport(_ paths: [String]) {
         guard !paths.isEmpty else { return }
         SelfCrash.shared.breadcrumb("导出 \(paths.count) 个日志")
+        AppLog.i(.ui, "doExport: \(paths.count) 个")
 
         do {
             let url = try CrashExporter.exportTarget(paths: paths)
+            AppLog.i(.ui, "doExport 打包完成: \(url.path)")
             exportPayload = SharePayload(path: url.path)
         } catch {
-            exportError = error.localizedDescription
+            AppLog.error(.ui, "doExport 失败", error)
+            showNotice(title: "导出失败", message: error.localizedDescription)
         }
+    }
+
+    /// 统一发提示
+    private func showNotice(title: String, message: String) {
+        notice = .plain(title: title, message: message)
     }
 
     private func doDelete(_ paths: [String]) {
@@ -732,36 +790,86 @@ struct SharePayload: Identifiable {
 
 /// 包一层 UIActivityViewController
 ///
-/// **iPad 上必须设置 popover 锚点**，否则一呈现就崩：
+/// 呈现系统分享面板
+///
+/// **iPad 上必须给 popover 一个有效锚点**，否则一呈现就抛：
 ///   UIPopoverPresentationController should have a non-nil sourceView
 ///   or barButtonItem set before the presentation occurs.
 ///
-/// iPhone 走 modal sheet，不需要锚点，所以以前只在 iPad 上炸。
+/// 关键：不能在 makeUIViewController 里就设 sourceView = vc.view。
+/// 那一刻 view 还没参与布局，bounds 是 .zero，
+/// 零尺寸锚点在某些 iOS 版本上仍会抛同样的异常。
+///
+/// 正确做法：容器控制器在 viewDidAppear（此时已有真实 bounds）
+/// 自己 present 分享面板，锚点用容器 view 的实际矩形。
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
-
-        if let pop = vc.popoverPresentationController {
-            // 没有 sourceView 就会在 present 时抛异常。
-            // 锚点定在自己 view 的中下，和系统分享面板的默认位置一致。
-            pop.sourceView = vc.view
-            pop.sourceRect = CGRect(x: vc.view.bounds.midX,
-                                    y: vc.view.bounds.maxY,
-                                    width: 1, height: 1)
-            pop.permittedArrowDirections = []
-            pop.delegate = context.coordinator
-        }
-        return vc
+    func makeUIViewController(context: Context) -> Container {
+        let c = Container()
+        c.items = items
+        return c
     }
 
-    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+    func updateUIViewController(_ c: Container, context: Context) {
+        // items 变了（比如连续导出不同的文件）要重新弹
+        if c.items.count != items.count {
+            c.items = items
+            c.hasPresented = false
+            c.tryPresent()
+        }
+    }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Container: UIViewController {
+        var items: [Any] = []
+        var hasPresented = false
 
-    final class Coordinator: NSObject, UIPopoverPresentationControllerDelegate {
-        // 什么都不做，只是让 popover 有一个有效 delegate。
-        // 真正的关闭由 SwiftUI 的 sheet binding 负责。
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            tryPresent()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            // 首帧布局完成后也可能还没到 viewDidAppear，
+            // 这里补一次，但只在有真实尺寸时才做
+            if view.bounds.width > 1, view.bounds.height > 1 {
+                tryPresent()
+            }
+        }
+
+        func tryPresent() {
+            guard !hasPresented, !items.isEmpty else { return }
+            // 没有真实尺寸就再等等，别用 .zero 去当锚点
+            guard view.bounds.width > 1, view.bounds.height > 1 else { return }
+            guard presentedViewController == nil else { return }
+
+            hasPresented = true
+
+            let vc = UIActivityViewController(activityItems: items,
+                                              applicationActivities: nil)
+
+            if let pop = vc.popoverPresentationController {
+                pop.sourceView = view
+                // 屏幕中心偏下，比贴边自然；宽高给 1 避免退化成零尺寸
+                pop.sourceRect = CGRect(x: view.bounds.midX,
+                                        y: view.bounds.midY,
+                                        width: 1, height: 1)
+                pop.permittedArrowDirections = []
+                pop.delegate = self
+            }
+
+            present(vc, animated: true)
+        }
+    }
+}
+
+extension ActivityView.Container: UIPopoverPresentationControllerDelegate {
+    // 点空白处关闭 popover 时，把容器也清掉，
+    // 否则 SwiftUI 的 sheet binding 还以为是显示状态
+    func popoverPresentationControllerDidDismissPopover(
+        _ popoverPresentationController: UIPopoverPresentationController) {
+        hasPresented = false
+        dismiss(animated: false)
     }
 }

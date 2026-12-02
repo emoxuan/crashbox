@@ -48,6 +48,37 @@ struct AboutView: View {
 
                 Section {
                     NavigationLink {
+                        AppLogView()
+                    } label: {
+                        HStack {
+                            Image(systemName: "waveform.path.ecg")
+                            Text("抓包日志")
+                            Spacer()
+                            Text(AppLog.fileSizeText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    NavigationLink {
+                        SelfLogView()
+                    } label: {
+                        HStack {
+                            Image(systemName: "clock.arrow.circlepath")
+                            Text("自身日志")
+                            Spacer()
+                            Text(SelfCrash.shared.logSizeText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("诊断")
+                } footer: {
+                    Text("抓包日志记录每个网络请求和失败原因，排查「检查更新为什么失败」看这个。\n自身日志是操作轨迹，崩溃前你点了什么看这个。")
+                }
+
+                Section {
+                    NavigationLink {
                         AppIconPickerView()
                     } label: {
                         HStack {
