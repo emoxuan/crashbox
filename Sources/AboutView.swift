@@ -70,8 +70,10 @@ struct AboutView: View {
                                  ? "\(CrashReporter.reportCount) 份"
                                  : "未启用")
                                 .font(.footnote)
+                                // 三元里 .secondary 是 HierarchicalShapeStyle，
+                                // .red 是 Color，类型不一致推不出来 —— 两个都写全
                                 .foregroundStyle(CrashReporter.installed
-                                                 ? .secondary : .red)
+                                                 ? Color.secondary : Color.red)
                         }
                     }
                     NavigationLink {

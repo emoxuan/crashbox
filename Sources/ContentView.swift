@@ -435,7 +435,7 @@ struct ContentView: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(active ? Color.accentColor : Color(.secondarySystemFill))
-                .foregroundStyle(active ? .white : .primary)
+                .foregroundStyle(active ? Color.white : Color.primary)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -467,7 +467,7 @@ struct ContentView: View {
                         HStack(spacing: 6) {
                             Image(systemName: exists ? "checkmark.circle.fill" : "xmark.circle")
                                 .font(.caption2)
-                                .foregroundStyle(exists ? .green : .secondary)
+                                .foregroundStyle(exists ? Color.green : Color.secondary)
                             Text(d)
                                 .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(.secondary)

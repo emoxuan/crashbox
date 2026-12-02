@@ -143,26 +143,35 @@ enum CrashReporter {
 
     /// 上一轮被系统终止的原因
     ///
-    /// KSTerminationReason 是 NS_ENUM（不是 options），
-    /// Swift 里是 `TerminationReason` 枚举，case 名去掉前缀。
+    /// KSTerminationReason 是 NS_ENUM（不是 options），Swift 里是 `TerminationReason`。
+    ///
+    /// **用 rawValue 判断，不用 case 名。**
+    /// C 头里写的是 `KSTerminationReasonCPU`，Swift 的自动改名规则
+    /// 不一定产出 `.cpu`（实测编译报 `has no member 'cpu'`）。
+    /// rawValue 是 C 里显式赋的顺序值，稳定得多。
+    ///
+    /// 枚举定义（KSTerminationReason.h，按声明顺序）：
+    ///   0 None / 1 Clean / 2 Crash / 3 Hang / 4 FirstLaunch / 5 OSUpgrade
+    ///   6 AppUpgrade / 7 Reboot / 8 LowBattery / 9 MemoryLimit
+    ///   10 MemoryPressure / 11 Thermal / 12 CPU / 13 Unexplained
     static var previousTermination: String {
         guard installed else { return "未知" }
-        switch KSCrash.shared.previousTerminationReason {
-        case .none: return "正常退出"
-        case .clean: return "正常退出"
-        case .crash: return "崩溃"
-        case .hang: return "卡死 (看门狗)"
-        case .firstLaunch: return "首次启动"
-        case .osUpgrade: return "系统升级后"
-        case .appUpgrade: return "App 升级后"
-        case .reboot: return "设备重启"
-        case .lowBattery: return "电量过低"
-        case .memoryLimit: return "内存超限被杀"
-        case .memoryPressure: return "内存压力被杀"
-        case .thermal: return "过热被杀"
-        case .cpu: return "CPU 超限被杀"
-        case .unexplained: return "不明原因"
-        @unknown default: return "未知"
+        switch KSCrash.shared.previousTerminationReason.rawValue {
+        case 0: return "正常退出"
+        case 1: return "正常退出"
+        case 2: return "崩溃"
+        case 3: return "卡死（看门狗）"
+        case 4: return "首次启动"
+        case 5: return "系统升级后"
+        case 6: return "App 升级后"
+        case 7: return "设备重启"
+        case 8: return "电量过低"
+        case 9: return "内存超限被杀"
+        case 10: return "内存压力被杀"
+        case 11: return "过热被杀"
+        case 12: return "CPU 超限被杀"
+        case 13: return "不明原因"
+        default: return "未知(rawValue=\(KSCrash.shared.previousTerminationReason.rawValue))"
         }
     }
 
