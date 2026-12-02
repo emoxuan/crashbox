@@ -247,9 +247,7 @@ struct StatsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                let fmt = DateFormatter()
-                let _ = fmt.dateFormat = "MM-dd HH:mm"
-                Text("最近 " + fmt.string(from: s.latest))
+                Text("最近 " + StatsFormat.short.string(from: s.latest))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -315,9 +313,7 @@ struct AppCrashesView: View {
                         DetailView(entry: e)
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            let fmt = DateFormatter()
-                            let _ = fmt.dateFormat = "MM-dd HH:mm:ss"
-                            Text(fmt.string(from: e.date))
+                            Text(StatsFormat.full.string(from: e.date))
                                 .font(.subheadline)
                             HStack(spacing: 6) {
                                 Text(e.exceptionType)
@@ -335,4 +331,23 @@ struct AppCrashesView: View {
         .navigationTitle(stat.name)
         .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+/// 共享的日期 formatter
+///
+/// 不能在 View 里每行 new 一个 DateFormatter ——
+/// 创建开销极大，列表一长（几百行）配合 SwiftUI 的反复 body 求值
+/// 会把 CPU 和内存打满。iPad 上实测会 EXC_BAD_ACCESS。
+enum StatsFormat {
+    static let short: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
+    static let full: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm:ss"
+        return f
+    }()
 }

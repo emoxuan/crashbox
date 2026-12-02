@@ -16,15 +16,19 @@ struct CrashEntry {
     /// 崩溃线程的第一帧（最有用的一行）
     let topFrame: String
 
-    var sizeText: String {
-        ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
-    }
-
-    var dateText: String {
-        let f = DateFormatter()
-        f.dateFormat = "MM-dd HH:mm:ss"
-        return f.string(from: date)
-    }
+    /// 格式化结果**在扫描时就算好存起来**
+    ///
+    /// 原来是 computed property，每次访问都新建一个 ByteCountFormatter /
+    /// DateFormatter。列表每渲染一行要访问两次，606 行就是一千多个对象；
+    /// 而 SwiftUI 的 body 会反复求值，实际数字还要翻几倍。
+    ///
+    /// DateFormatter 创建开销极大，iPad 屏幕大、一次布局的行数是 iPhone 的
+    /// 好几倍，内存和 CPU 同时被打满 —— 实测 iPad + iOS 16.4.1 上
+    /// 扫描完成、列表一出来就 EXC_BAD_ACCESS。
+    ///
+    /// 改成 stored property：扫描时算一次，渲染时零成本。
+    let sizeText: String
+    let dateText: String
 }
 
 /// 扫描崩溃日志目录
@@ -34,6 +38,22 @@ struct CrashEntry {
 final class CrashScanner {
 
     static let shared = CrashScanner()
+
+    /// 共享 formatter
+    ///
+    /// 扫描在后台线程串行跑，这两个只在 scan() 里用，没有并发问题。
+    /// 关键是**不要每行新建** —— 见 CrashEntry 里 sizeText/dateText 的注释。
+    private static let sharedSizeFormatter: ByteCountFormatter = {
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        return f
+    }()
+
+    private static let sharedDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm:ss"
+        return f
+    }()
 
     /// 常见崩溃日志目录
     var searchDirs: [String] {
@@ -150,7 +170,11 @@ final class CrashScanner {
                     appVersion: meta.appVersion,
                     exceptionType: meta.exceptionType,
                     signal: meta.signal,
-                    topFrame: meta.topFrame
+                    topFrame: meta.topFrame,
+                    sizeText: Self.sharedSizeFormatter
+                        .string(fromByteCount: Int64(size)),
+                    dateText: Self.sharedDateFormatter
+                        .string(from: meta.timestamp ?? date)
                 ))
             }
         }
