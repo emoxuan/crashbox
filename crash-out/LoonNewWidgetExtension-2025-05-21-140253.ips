@@ -1,0 +1,152 @@
+{"app_name":"LoonNewWidgetExtension","timestamp":"2025-05-21 14:02:53.00 +0800","app_version":"3.3.0","slice_uuid":"14209eb3-7a9c-3650-9aee-cdb35defc110","build_version":"853","platform":2,"bundleID":"com.ruikq.decar.LoonNewWidget","share_with_app_devs":0,"is_first_party":1,"bug_type":"309","os_version":"iPhone OS 16.4.1 (20E252)","roots_installed":0,"name":"LoonNewWidgetExtension","incident_id":"185DA504-78D4-41FD-A45A-C78C8AD76A90"}
+{
+  "uptime" : 500000,
+  "procRole" : "Unspecified",
+  "version" : 2,
+  "userID" : 501,
+  "deployVersion" : 210,
+  "modelCode" : "iPad11,3",
+  "coalitionID" : 3316,
+  "osVersion" : {
+    "isEmbedded" : true,
+    "train" : "iPhone OS 16.4.1",
+    "releaseType" : "User",
+    "build" : "20E252"
+  },
+  "captureTime" : "2025-05-21 14:02:51.9810 +0800",
+  "incident" : "185DA504-78D4-41FD-A45A-C78C8AD76A90",
+  "pid" : 5550,
+  "cpuType" : "ARM-64",
+  "roots_installed" : 0,
+  "bug_type" : "309",
+  "procLaunch" : "2025-05-21 14:02:51.9532 +0800",
+  "procStartAbsTime" : 12113541516299,
+  "procExitAbsTime" : 12113542159796,
+  "procName" : "LoonNewWidgetExtension",
+  "procPath" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/PlugIns\/LoonNewWidgetExtension.appex\/LoonNewWidgetExtension",
+  "bundleInfo" : {"CFBundleShortVersionString":"3.3.0","CFBundleVersion":"853","CFBundleIdentifier":"com.ruikq.decar.LoonNewWidget"},
+  "storeInfo" : {"deviceIdentifierForVendor":"48A80470-60A6-45E9-82DB-A279449DA47C"},
+  "parentProc" : "launchd",
+  "parentPid" : 1,
+  "coalitionName" : "com.ruikq.decar.LoonNewWidget",
+  "crashReporterKey" : "85bbc9cd9ce58b598449dbcc16cba43d55af0d62",
+  "wasUnlockedSinceBoot" : 1,
+  "isLocked" : 1,
+  "throttleTimeout" : 10,
+  "codeSigningID" : "com.ruikq.decar.LoonNewWidget",
+  "codeSigningTeamID" : "T8ALTGMVXN",
+  "codeSigningFlags" : 570450689,
+  "codeSigningValidationCategory" : 4,
+  "codeSigningTrustLevel" : 0,
+  "exception" : {"codes":"0x0000000000000000, 0x0000000000000000","rawCodes":[0,0],"type":"EXC_CRASH","signal":"SIGABRT"},
+  "termination" : {"code":4,"flags":518,"namespace":"DYLD","indicator":"Symbol missing","details":["(terminated at launch; ignore backtrace)"],"reasons":["Symbol not found: _$s10AppIntents0A6IntentPAAE14isDiscoverableSbvgZ","Referenced from: <14209EB3-7A9C-3650-9AEE-CDB35DEFC110> \/Volumes\/VOLUME\/*\/Loon.app\/PlugIns\/LoonNewWidgetExtension.appex\/LoonNewWidgetExtension (built for iOS 17.0 which is newer than running OS)","Expected in:     <3C4A4CBD-0D93-35F9-BDA3-E17AD241BB33> \/System\/Library\/Frameworks\/AppIntents.framework\/AppIntents"]},
+  "faultingThread" : 0,
+  "threads" : [{"triggered":true,"id":6986413,"threadState":{"x":[{"value":6},{"value":4},{"value":6127553280},{"value":278},{"value":6127552256},{"value":0},{"value":0},{"value":1536},{"value":32},{"value":9},{"value":1},{"value":10},{"value":0},{"value":53},{"value":10524688798},{"value":32768},{"value":521},{"value":8368460908,"symbolLocation":416,"symbol":"__simple_bprintf"},{"value":0},{"value":0},{"value":6127552256},{"value":278},{"value":6127553280},{"value":4},{"value":6},{"value":4339559680},{"value":1},{"value":4304},{"value":4339559680}],"flavor":"ARM_THREAD_STATE64","lr":{"value":8368515736},"cpsr":{"value":0},"fp":{"value":6127552208},"sp":{"value":6127552144},"esr":{"value":1442840704,"description":" Address size fault"},"pc":{"value":8368471916,"matchesCrashFrame":1},"far":{"value":9308789232}},"frames":[{"imageOffset":446316,"symbol":"__abort_with_payload","symbolLocation":8,"imageIndex":7},{"imageOffset":490136,"symbol":"abort_with_payload_wrapper_internal","symbolLocation":104,"imageIndex":7},{"imageOffset":490188,"symbol":"abort_with_payload","symbolLocation":16,"imageIndex":7},{"imageOffset":106500,"symbol":"dyld4::halt(char const*)","symbolLocation":328,"imageIndex":7},{"imageOffset":99084,"symbol":"dyld4::prepare(dyld4::APIs&, dyld3::MachOAnalyzer const*)","symbolLocation":4124,"imageIndex":7},{"imageOffset":89308,"symbol":"start","symbolLocation":1948,"imageIndex":7}]}],
+  "usedImages" : [
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4339318784,
+    "size" : 98304,
+    "uuid" : "14209eb3-7a9c-3650-9aee-cdb35defc110",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/PlugIns\/LoonNewWidgetExtension.appex\/LoonNewWidgetExtension",
+    "name" : "LoonNewWidgetExtension"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4341989376,
+    "size" : 131072,
+    "uuid" : "09e9ea46-5df3-367a-af1f-b5141e24a53a",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/Frameworks\/CocoaLumberjack.framework\/CocoaLumberjack",
+    "name" : "CocoaLumberjack"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4349313024,
+    "size" : 4964352,
+    "uuid" : "5d20669b-10de-3e9c-98e0-1b3930cf4713",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/Frameworks\/decarDepend.framework\/decarDepend",
+    "name" : "decarDepend"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4340006912,
+    "size" : 49152,
+    "uuid" : "42ea9784-ef39-3ed1-9a71-55a6537dc8c7",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/Frameworks\/MMKV.framework\/MMKV",
+    "name" : "MMKV"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4342693888,
+    "size" : 147456,
+    "uuid" : "6620c2e7-7dfa-3a6c-ad3d-4826b10c43b1",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/Frameworks\/MMKVCore.framework\/MMKVCore",
+    "name" : "MMKVCore"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4343971840,
+    "size" : 327680,
+    "uuid" : "dc9678d3-874f-336d-a083-39ee9c55da03",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/Frameworks\/Protobuf.framework\/Protobuf",
+    "name" : "Protobuf"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4340187136,
+    "size" : 32768,
+    "uuid" : "29293d0a-285f-3506-8bff-73d1b24234ff",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/9746E15A-A857-42C2-A297-0CDFE21B1FD2\/Loon.app\/Frameworks\/libb2s.framework\/libb2s",
+    "name" : "libb2s"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 8368025600,
+    "size" : 547108,
+    "uuid" : "41605dc7-f412-37d1-b51b-fee1a26701e9",
+    "path" : "\/usr\/lib\/dyld",
+    "name" : "dyld"
+  }
+],
+  "sharedCache" : {
+  "base" : 7725858816,
+  "size" : 2946842624,
+  "uuid" : "c4859242-1171-3fe1-afa6-320722045019"
+},
+  "vmSummary" : "ReadOnly portion of Libraries: Total=889.3M resident=0K(0%) swapped_out_or_unallocated=889.3M(100%)\nWritable regions: Total=2336K written=0K(0%) resident=0K(0%) swapped_out=0K(0%) unallocated=2336K(100%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \nSTACK GUARD                         16K        1 \nStack                             1008K        1 \nVM_ALLOCATE                         16K        1 \n__AUTH                            1802K      175 \n__AUTH_CONST                      23.1M      517 \n__CTF                               824        1 \n__DATA                            9790K      518 \n__DATA_CONST                      26.3M      530 \n__DATA_DIRTY                      5876K      484 \n__FONT_DATA                        2352        1 \n__INFO_FILTER                         8        1 \n__LINKEDIT                       313.5M        8 \n__OBJC_RO                         79.2M        1 \n__OBJC_RW                         2431K        1 \n__TEXT                           575.7M      539 \ndyld private memory               1296K        3 \n===========                     =======  ======= \nTOTAL                              1.0G     2782 \n",
+  "legacyInfo" : {
+  "threadTriggered" : {
+
+  }
+},
+  "logWritingSignature" : "544c7d09e137517181d057d2078aa7a61a1deb36",
+  "trialInfo" : {
+  "rollouts" : [
+    {
+      "rolloutId" : "645c2d2f9e69a025b0a37e29",
+      "factorPackIds" : {
+
+      },
+      "deploymentId" : 240000003
+    },
+    {
+      "rolloutId" : "6081eda9c724863038027c4f",
+      "factorPackIds" : {
+        "BIFROST_PROD_2" : "67c1f311791d8a68e42f8b4c"
+      },
+      "deploymentId" : 240002142
+    }
+  ],
+  "experiments" : [
+
+  ]
+}
+}

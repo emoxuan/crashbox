@@ -60,6 +60,43 @@ enum SharePresenter {
         let vc = UIActivityViewController(activityItems: items,
                                           applicationActivities: nil)
 
+        // 排除 AirDrop —— 这是 iOS 16.4.1 上一个**系统 bug** 的规避
+        //
+        // 崩溃栈（从 .ips 里读出来的，20 份里 17 份是同一个）：
+        //
+        //   17  -[UIAirDropActivity _activityImage]
+        //   16  -[UIImage(UIApplicationIconPrivate) _applicationIcon...]
+        //   13  LICreateIconForImage
+        //    8  _LICGImageCreateCoreImageLanczosScaled
+        //    7  +[CIContext(IconServicesAdditions) _MI_sharedIconCompositor]
+        //    4  __67+[CIContext(IconServicesAdditions) _MI_sharedIco...
+        //    3  -[CIContext initWithOptions:]
+        //    1  CI::GLContext::GLContext(CI::GLContext::ShareContext...)
+        //    0  (空指针)
+        //
+        // exception.codes = [0x1, 0x0] → KERN_INVALID_ADDRESS，地址 0x0
+        //
+        // 因果：分享面板去取 AirDrop 的设置图标 → MobileIcons 要用
+        // CoreImage 做 Lanczos 缩放 → 建 CIContext 时 EAGL share context
+        // 是 NULL → 空指针解引用。
+        //
+        // 这不是我们的代码，是 ShareSheet/MobileIcons/CoreImage 三方
+        // 协作的系统缺陷。我们唯一能做的是不让它去画那个图标。
+        //
+        // 排除 AirDrop 后会少一个分享选项，但这个版本上它必崩，
+        // 留着一个点了就崩的按钮没有意义。
+        var excluded: [UIActivity.ActivityType] = [.airDrop]
+
+        // 顺便排除几个在 TrollStore / 非 App Store 环境下会失败的
+        // （它们依赖 App Store 账号或 iCloud 付费能力）
+        excluded.append(.postToTwitter)      // 早已下线，留着是死按钮
+        excluded.append(.postToWeibo)        // 同上
+
+        vc.excludedActivityTypes = excluded
+
+        AppLog.d(AppLog.Cat.ui,
+                 "SharePresenter: 已排除 AirDrop（iOS 16.4.1 系统 bug 规避）")
+
         // iPad：必须是 popover，必须给锚点，否则一 present 就抛
         if let pop = vc.popoverPresentationController {
             let anchor: UIView = origin ?? host.view
