@@ -258,6 +258,22 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.BASE_NAME }}
+          # 必须显式指定，否则 tag 会打在 main 的**当前 HEAD** 上，
+          # 而不是触发本次构建的提交。
+          #
+          # action-gh-release 文档原文：
+          #   target_commitish: Commitish value that determines where
+          #   the Git tag is created from. Defaults to repository
+          #   default branch.
+          #
+          # 实测踩过两次（v1.8.2、v1.9.2）：
+          #   02:37:32 push 7818c09 → CI 开始
+          #   02:37:45 push 7f1fa38（只改 .gitignore）
+          #   02:48:58 release 步骤建 tag → 打在 7f1fa38 上
+          #   结果 tag 名叫 ...-7818c09，实际指向 7f1fa38
+          #
+          # 用 github.sha 锁定到触发构建的那个提交。
+          target_commitish: ${{ github.sha }}
           name: ${{ env.BASE_NAME }}
           body: |
             ## CrashBox
