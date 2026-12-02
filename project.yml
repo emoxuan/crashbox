@@ -5,6 +5,12 @@ options:
     iOS: "16.0"
   createIntermediateGroups: true
 
+# SPM 依赖声明
+packages:
+  KSCrash:
+    url: https://github.com/kstenerud/KSCrash
+    from: "2.6.1"
+
 settings:
   base:
     # 全部关闭签名：TrollStore 安装时用假根证书重签
@@ -25,11 +31,23 @@ targets:
           - "Info.plist"
       - path: Assets.xcassets
         buildPhase: resources
+    # KSCrash：业界事实标准的崩溃捕获库（MIT）
+    #
+    # 为什么用它而不是自己写信号处理器：
+    # 自己写要 sigaltstack + SA_ONSTACK + SA_SIGINFO + 栈回溯 + 信号安全格式化，
+    # 缺一项就会在崩溃时二次崩溃。KSCrash 这些全做了，还能给出完整线程栈。
+    # 详见 skill 的 references/crash-capture-vs-kscrash.md
+    #
+    # 只需要 Recording（采集 + 落盘），不要 Reporting/Filters/Sinks
+    # （那些是往服务器上传的，我们用不到，少编一堆代码）
+    dependencies:
+      - package: KSCrash
+        product: Recording
     info:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: CrashBox
-        CFBundleShortVersionString: "1.7.6"
+        CFBundleShortVersionString: "1.8.0"
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: ""
@@ -98,7 +116,7 @@ targets:
         # 导致 setAlternateIconName 报 "找不到图标"。
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.7.6"
+        MARKETING_VERSION: "1.8.0"
         CURRENT_PROJECT_VERSION: "1"
 
 schemes:

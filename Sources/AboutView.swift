@@ -60,6 +60,21 @@ struct AboutView: View {
                         }
                     }
                     NavigationLink {
+                        KSCrashListView()
+                    } label: {
+                        HStack {
+                            Image(systemName: "ladybug")
+                            Text("KSCrash 报告")
+                            Spacer()
+                            Text(CrashReporter.installed
+                                 ? "\(CrashReporter.reportCount) 份"
+                                 : "未启用")
+                                .font(.footnote)
+                                .foregroundStyle(CrashReporter.installed
+                                                 ? .secondary : .red)
+                        }
+                    }
+                    NavigationLink {
                         SelfLogView()
                     } label: {
                         HStack {
@@ -74,7 +89,7 @@ struct AboutView: View {
                 } header: {
                     Text("诊断")
                 } footer: {
-                    Text("抓包日志记录每个网络请求和失败原因，排查「检查更新为什么失败」看这个。\n自身日志是操作轨迹，崩溃前你点了什么看这个。")
+                    Text("抓包日志：每个网络请求和失败原因。\nKSCrash 报告：崩溃在哪一行、哪个线程（完整栈）。\n自身日志：崩溃前你点了什么（面包屑）。")
                 }
 
                 Section {

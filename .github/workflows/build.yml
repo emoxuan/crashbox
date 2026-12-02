@@ -60,6 +60,16 @@ jobs:
           xcodegen generate
           xcodebuild -list -project CrashBox.xcodeproj
 
+      # KSCrash 走 SPM。显式 resolve 一次：
+      #   1. 首次要拉整个 repo，放在 archive 前面失败时错误更清楚
+      #   2. archive 阶段临时解析的话，超时和网络错误会被埋进编译日志
+      - name: 解析 SPM 依赖
+        run: |
+          set -euo pipefail
+          xcodebuild -project CrashBox.xcodeproj -scheme CrashBox -resolvePackageDependencies
+          echo "--- 已解析的包 ---"
+          find "$HOME/Library/Developer/Xcode/DerivedData" -maxdepth 3 -type d -name checkouts 2>/dev/null | head -3 || true
+
       - name: 编译
         run: |
           set -euo pipefail
