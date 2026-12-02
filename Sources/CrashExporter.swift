@@ -77,12 +77,40 @@ enum CrashExporter {
         return out
     }
 
-    /// 单个文件导出时直接给原文件，不用打包
+    /// 准备分享用的文件
+    ///
+    /// **单个文件也必须先拷到沙盒**，不能直接把系统目录里的原路径丢给
+    /// UIActivityViewController。
+    ///
+    /// 原因：原路径在
+    ///     /var/mobile/Library/Logs/CrashReporter/xxx.ips
+    /// 这是系统目录，只有 CrashBox 自己因为 nosandbox 权限能读。
+    /// 分享面板会把这个 URL 交给**别的进程**（预览扩展、文件 App、
+    /// 第三方接收方），它们没有这个权限 ——
+    /// iPad 上分享面板是 popover，会先尝试生成预览，一读就失败。
+    ///
+    /// 拷到自己的 tmp 目录后，URL 属于本 App 容器，谁都能读。
     static func exportTarget(paths: [String]) throws -> URL {
-        if paths.count == 1, let p = paths.first {
-            return URL(fileURLWithPath: p)
+        guard !paths.isEmpty else { throw ExportError.empty }
+
+        // 多选：打包成 zip（zip 本身就是拷出来重新生成的，安全）
+        if paths.count > 1 {
+            return try zip(paths: paths)
         }
-        return try zip(paths: paths)
+
+        // 单选：拷一份到临时目录再分享
+        let src = URL(fileURLWithPath: paths[0])
+        let name = src.lastPathComponent
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("share-\(UUID().uuidString.prefix(8))-\(name)")
+
+        do {
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.copyItem(at: src, to: dest)
+            return dest
+        } catch {
+            throw ExportError.copyFailed
+        }
     }
 
     static func timestamp() -> String {

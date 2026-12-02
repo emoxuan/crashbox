@@ -609,6 +609,22 @@ struct ContentView: View {
 // MARK: - 详情
 
 /// 把 UITextView 包给 SwiftUI 用
+///
+/// 这里踩过一个**致命**的坑：
+///
+///     tv.textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude,
+///                                    height: CGFloat.greatestFiniteMagnitude)
+///
+/// 看起来「给无限大就不换行」，实际会让 TextKit 拿着 Double.greatestFiniteMagnitude
+/// 去做布局计算，中间几处乘法/加法直接溢出成 inf 或 NaN。
+/// 一旦内容是长日志（几千行），布局就崩在系统内部 ——
+/// 栈顶显示 _os_log_current_test_callback 这类系统符号，
+/// 完全看不出是自己设错了尺寸。
+///
+/// iPad 上更容易触发：屏幕宽、一次要布局的字符更多，溢出来得更快。
+///
+/// 正确做法：宽度给一个**够大但有限**的值（长行横向滚动够用），
+/// 高度交给 TextKit 自己算 —— 不设 size 就是自动高度。
 struct TextViewRepresentable: UIViewRepresentable {
     let text: String
 
@@ -627,7 +643,12 @@ struct TextViewRepresentable: UIViewRepresentable {
             ?? UIFont.monospacedSystemFont(ofSize: 9.5, weight: .regular)
         tv.font = font
         tv.textContainer.widthTracksTextView = false
-        tv.textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+
+        // 宽度取一个足够宽的有限值。
+        // 20 万点足够容纳任何日志行，又远不及溢出的量级。
+        // **不要**设 height —— 让 TextKit 按内容算，否则也会参与溢出。
+        tv.textContainer.size = CGSize(width: 200_000, height: 0)
+
         tv.text = text
         return tv
     }

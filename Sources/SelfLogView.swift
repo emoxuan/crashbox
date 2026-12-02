@@ -54,7 +54,9 @@ struct SelfLogView: View {
                 }
             }
             .sheet(isPresented: $showShare) {
-                ActivityView(items: [URL(fileURLWithPath: SelfCrash.shared.logPath)])
+                // 自身日志在 App 自己的 Documents 里，本来就可读，
+                // 但为了统一（也避免以后换存储位置踩坑），仍然拷一份再分享
+                ActivityView(items: [shareTarget()])
             }
             .confirmationDialog("清空自身日志？", isPresented: $confirmingClear,
                                 titleVisibility: .visible) {
@@ -93,6 +95,18 @@ struct SelfLogView: View {
                 .multilineTextAlignment(.center)
         }
         .padding(30)
+    }
+
+    /// 分享用的文件 URL（拷到 tmp，交给别的进程时一定可读）
+    private func shareTarget() -> URL {
+        let src = URL(fileURLWithPath: SelfCrash.shared.logPath)
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("selflog-\(UUID().uuidString.prefix(8)).txt")
+        try? FileManager.default.removeItem(at: dest)
+        if (try? FileManager.default.copyItem(at: src, to: dest)) != nil {
+            return dest
+        }
+        return src
     }
 
     private func reload() {

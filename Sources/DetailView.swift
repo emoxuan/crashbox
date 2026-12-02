@@ -64,7 +64,12 @@ struct DetailView: View {
             }
         }
         .sheet(isPresented: $showShare) {
-            ActivityView(items: [URL(fileURLWithPath: path)])
+            // 必须用 exportTarget 先拷到沙盒，不能直接分享原路径。
+            // 原路径在 /var/mobile/Library/Logs/CrashReporter，
+            // 只有本 App 因 nosandbox 权限能读；分享面板会把 URL 交给
+            // 别的进程（预览扩展等），它们读不到 —— iPad 上 popover
+            // 会先生成预览，一读就崩。
+            ActivityView(items: [shareTarget()])
         }
         .onAppear {
             let p = path
@@ -83,6 +88,12 @@ struct DetailView: View {
     }
 
     // MARK: - 判读摘要
+
+    /// 分享用的文件 URL（已拷到沙盒）
+    private func shareTarget() -> URL {
+        (try? CrashExporter.exportTarget(paths: [path]))
+            ?? URL(fileURLWithPath: path)
+    }
 
     private func summary(_ a: CrashAnalysis) -> some View {
         ScrollView {
