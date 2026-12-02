@@ -254,30 +254,40 @@ final class CrashScanner {
         }
 
         // 正文里找 exception 和第一帧
+        //
+        // 用正则**捕获组**精确取引号内的内容。
+        //
+        // 这里以前是：
+        //     String(text[m]).replacingOccurrences(of: ":", with: "")
+        // 意图是去掉 `"symbol": "` 中间那个冒号，
+        // 但它把符号名里的冒号也一起删了 ——
+        //     CI::GLContext::GLContext  →  CIGLContextGLContext
+        // C++ / Swift 的符号大量含 `::`，这个 bug 一直没被发现，
+        // 因为界面上只是少了几帧的文字差别。
+        //
+        // 是单元测试抓到的（testParseHeaderExtractsTopFrame）。
         if let range = text.range(of: "\"exception\"") {
-            let tail = text[range.lowerBound...].prefix(600)
-            if let m = tail.range(of: "\"type\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression) {
-                let s = String(tail[m]).replacingOccurrences(of: "\"type\"", with: "")
-                    .replacingOccurrences(of: ":", with: "")
-                    .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
-                result.4 = s
-            }
-            if let m = tail.range(of: "\"signal\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression) {
-                let s = String(tail[m]).replacingOccurrences(of: "\"signal\"", with: "")
-                    .replacingOccurrences(of: ":", with: "")
-                    .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
-                result.5 = s
-            }
+            let tail = String(text[range.lowerBound...].prefix(600))
+            result.4 = Self.captureResult("\"type\"\\s*:\\s*\"([^\"]+)\"", in: tail) ?? ""
+            result.5 = Self.captureResult("\"signal\"\\s*:\\s*\"([^\"]+)\"", in: tail) ?? ""
         }
 
         // 找第一个带 symbol 的帧（通常是崩溃点附近）
-        if let m = text.range(of: "\"symbol\"\\s*:\\s*\"([^\"]{4,80})\"", options: .regularExpression) {
-            let s = String(text[m]).replacingOccurrences(of: "\"symbol\"", with: "")
-                .replacingOccurrences(of: ":", with: "")
-                .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
-            result.6 = s
-        }
+        result.6 = Self.captureResult("\"symbol\"\\s*:\\s*\"([^\"]{4,80})\"", in: text) ?? ""
 
         return result
+    }
+
+    /// 用正则的捕获组取内容
+    ///
+    /// 不能用「整段匹配再 replace 掉键名和冒号」那种写法 ——
+    /// 值本身可能含冒号（C++ 的 `::`、URL 的 `http://`、时间 `12:34`）。
+    private static func captureResult(_ pattern: String, in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1,
+              m.range(at: 1).location != NSNotFound else { return nil }
+        return ns.substring(with: m.range(at: 1))
     }
 }
