@@ -731,11 +731,37 @@ struct SharePayload: Identifiable {
 }
 
 /// 包一层 UIActivityViewController
+///
+/// **iPad 上必须设置 popover 锚点**，否则一呈现就崩：
+///   UIPopoverPresentationController should have a non-nil sourceView
+///   or barButtonItem set before the presentation occurs.
+///
+/// iPhone 走 modal sheet，不需要锚点，所以以前只在 iPad 上炸。
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+
+        if let pop = vc.popoverPresentationController {
+            // 没有 sourceView 就会在 present 时抛异常。
+            // 锚点定在自己 view 的中下，和系统分享面板的默认位置一致。
+            pop.sourceView = vc.view
+            pop.sourceRect = CGRect(x: vc.view.bounds.midX,
+                                    y: vc.view.bounds.maxY,
+                                    width: 1, height: 1)
+            pop.permittedArrowDirections = []
+            pop.delegate = context.coordinator
+        }
+        return vc
     }
+
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIPopoverPresentationControllerDelegate {
+        // 什么都不做，只是让 popover 有一个有效 delegate。
+        // 真正的关闭由 SwiftUI 的 sheet binding 负责。
+    }
 }

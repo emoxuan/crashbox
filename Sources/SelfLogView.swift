@@ -46,6 +46,12 @@ struct SelfLogView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
+                // 行数/大小放导航栏副标题位置太重，放进底部安全区
+                ToolbarItem(placement: .bottomBar) {
+                    Text("\(lines.count) 行 · \(sizeText) · 最新在上")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             .sheet(isPresented: $showShare) {
                 ActivityView(items: [URL(fileURLWithPath: SelfCrash.shared.logPath)])
@@ -65,21 +71,13 @@ struct SelfLogView: View {
     }
 
     private var listView: some View {
-        List {
-            Section {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(.system(size: 11, design: .monospaced))
-                        .textSelection(.enabled)
-                        .foregroundStyle(colorFor(line))
-                }
-            } header: {
-                Text("共 \(lines.count) 行 · \(sizeText) · 最新在上")
-            } footer: {
-                Text("带「进程异常终止」的行是崩溃瞬间由信号处理器写的。看到它就说明上次是被信号杀掉的。")
-            }
-        }
-        .listStyle(.plain)
+        // 为什么不用 List + 每行 Text：
+        // 日志上限 256 KB，最多约 4000 行。每行都挂 .textSelection(.enabled)
+        // 的 selectable Text 极重，iPad 屏幕大、一次性布局的行数是 iPhone 的
+        // 好几倍，直接内存爆掉/主线程卡死在打开动作里。
+        // 改成单个 UITextView 承载全文：一处 selectable，滚动惰性渲染，
+        // 和「详情页看原始日志」用的是同一个实现。
+        TextViewRepresentable(text: lines.joined(separator: "\n"))
     }
 
     private var emptyView: some View {
@@ -95,12 +93,6 @@ struct SelfLogView: View {
                 .multilineTextAlignment(.center)
         }
         .padding(30)
-    }
-
-    private func colorFor(_ line: String) -> Color {
-        if line.contains("异常终止") { return .red }
-        if line.contains("⚠️") { return .orange }
-        return .primary
     }
 
     private func reload() {
