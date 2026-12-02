@@ -73,38 +73,29 @@ jobs:
       # 单元测试跑在编译之前
       #
       # 为什么要加：1.7.2~1.8.1 连续 4 个版本靠猜修崩溃，全猜错。
-      # 根因就是没有任何自动化验证，改完只能装到设备上手工试。
+      # 根因就是没有任何自动化验证。
       #
       # 只跑纯逻辑测试（解析/比较/文件操作），不跑 UI。
-      # 用 iPhone 模拟器 —— 测试目标不依赖真机能力。
       - name: 单元测试
         run: |
           set -euo pipefail
           LOG="$RUNNER_TEMP/test.log"
 
-          # 不要写死模拟器机型
-          # macos-26 runner 上没有 iPhone 15（只有 16e/17/17 Pro），
-          # 写死 name 会直接报 Unable to find a device matching...
-          # 而且 runner 镜像随时换机型，写死就是定时炸弹。
+          # destination 只写 platform，不指定机型和 OS。
+          # xcodebuild 会自动挑第一个可用模拟器。
           #
-          # 从 -showdestinations 里动态挑第一个可用的 iPhone 模拟器
-          DEST=$(xcodebuild -project CrashBox.xcodeproj -scheme CrashBox \
-                   -showdestinations 2>/dev/null \
-                 | grep -o 'platform:iOS Simulator, id:[^,}]*' \
-                 | head -1 | sed 's/platform:iOS Simulator, id://' | tr -d ' ')
-          if [ -z "$DEST" ]; then
-            echo "::error::找不到任何 iOS 模拟器"
-            xcodebuild -project CrashBox.xcodeproj -scheme CrashBox -showdestinations || true
-            exit 1
-          fi
-          echo "使用的模拟器 id: $DEST"
+          # 踩过的坑：
+          #   写死 name=iPhone 15 → runner 上没这机型（只有 16e/17/17 Pro）
+          #   用 -showdestinations | grep → 抓到 "Any iOS Simulator Device"
+          #     这个 placeholder，同样报 Unable to find a device
+          # runner 镜像随时换机型，任何写死都会过期。
 
           set +e
           xcodebuild test \
             -project CrashBox.xcodeproj \
             -scheme CrashBox \
             -configuration Debug \
-            -destination "platform=iOS Simulator,id=$DEST" \
+            -destination 'platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee "$LOG"
@@ -113,18 +104,17 @@ jobs:
 
           if [ "$RC" -ne 0 ]; then
             echo "=========== 测试失败 ==========="
-            grep -E "error:|failed|XCTAssert" "$LOG" | head -30 | while IFS= read -r line; do
+            grep -E "error:|XCTAssert|failed" "$LOG" | head -30 | while IFS= read -r line; do
               echo "::error::$(echo "$line" | sed 's/^ *//')"
             done
-            # 把失败用例的上下文打出来
-            grep -n -E "error:|failed" "$LOG" | head -5 | while IFS=: read -r ln rest; do
+            grep -n -E "error:|failed" "$LOG" | head -3 | while IFS=: read -r ln rest; do
               sed -n "$((ln>8?ln-8:1)),$((ln+8))p" "$LOG"
             done
             exit 1
           fi
 
           echo "--- 测试通过 ---"
-          grep -E "Test Suite|Executed .* tests" "$LOG" | tail -20 || true
+          grep -E "Test Suite|Executed .* test" "$LOG" | tail -20 || true
 
       - name: 编译
         run: |
