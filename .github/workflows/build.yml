@@ -76,26 +76,68 @@ jobs:
       # 根因就是没有任何自动化验证。
       #
       # 只跑纯逻辑测试（解析/比较/文件操作），不跑 UI。
+      #
+      # 三次踩坑（都记在这，别再试）：
+      #   1. -destination 'name=iPhone 15'
+      #      → runner 上没这机型
+      #   2. -showdestinations | grep
+      #      → 抓到 "Any iOS Simulator Device" placeholder
+      #   3. -destination 'platform=iOS Simulator'
+      #      → 该镜像上**根本没装 iOS Simulator runtime**，
+      #        可用 destination 只有 macOS / placeholder / visionOS
+      #
+      # 所以不能「挑」模拟器，必须自己「造」：
+      # 先确认 runtime，再确保有设备，最后拿 UDID。
+      - name: 准备 iOS 模拟器
+        run: |
+          set -euo pipefail
+
+          echo "=== 当前 iOS runtime ==="
+          xcrun simctl list runtimes || true
+
+          if ! xcrun simctl list runtimes | grep -qi "iOS"; then
+            echo "没有 iOS runtime，开始下载（可能要几分钟）…"
+            xcodebuild -downloadPlatform iOS || true
+            xcrun simctl list runtimes || true
+          fi
+
+          echo "=== 确保有一个 iPhone 设备 ==="
+          UDID=$(xcrun simctl list devices available -j \
+                 | grep -o '"udid" : "[0-9A-F-]*"' | head -1 \
+                 | sed 's/.*: "//; s/"//' || true)
+
+          if [ -z "$UDID" ]; then
+            # 挑一个已安装的 iOS runtime 标识
+            RT=$(xcrun simctl list runtimes | grep -i "iOS" | head -1 \
+                 | sed -E 's/.*(com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+).*/\1/' || true)
+            echo "使用 runtime: $RT"
+            DEVTYPE=$(xcrun simctl list devicetypes | grep -o "iPhone 1[0-9][^-]*" | head -1 || true)
+            [ -n "$DEVTYPE" ] || DEVTYPE="iPhone 17"
+            echo "使用设备类型: $DEVTYPE"
+            UDID=$(xcrun simctl create "CITest-$(date +%s)" "$DEVTYPE" "$RT" || true)
+          fi
+
+          if [ -z "$UDID" ]; then
+            echo "::error::无法创建 iOS 模拟器"
+            xcrun simctl list devices available || true
+            exit 1
+          fi
+
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          echo "使用模拟器: $UDID"
+          xcrun simctl list devices available | grep -i "${UDID:0:8}" || true
+
       - name: 单元测试
         run: |
           set -euo pipefail
           LOG="$RUNNER_TEMP/test.log"
-
-          # destination 只写 platform，不指定机型和 OS。
-          # xcodebuild 会自动挑第一个可用模拟器。
-          #
-          # 踩过的坑：
-          #   写死 name=iPhone 15 → runner 上没这机型（只有 16e/17/17 Pro）
-          #   用 -showdestinations | grep → 抓到 "Any iOS Simulator Device"
-          #     这个 placeholder，同样报 Unable to find a device
-          # runner 镜像随时换机型，任何写死都会过期。
 
           set +e
           xcodebuild test \
             -project CrashBox.xcodeproj \
             -scheme CrashBox \
             -configuration Debug \
-            -destination 'platform=iOS Simulator' \
+            -destination "platform=iOS Simulator,id=$UDID" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee "$LOG"
@@ -107,7 +149,7 @@ jobs:
             grep -E "error:|XCTAssert|failed" "$LOG" | head -30 | while IFS= read -r line; do
               echo "::error::$(echo "$line" | sed 's/^ *//')"
             done
-            grep -n -E "error:|failed" "$LOG" | head -3 | while IFS=: read -r ln rest; do
+            grep -n -E "error:" "$LOG" | head -3 | while IFS=: read -r ln rest; do
               sed -n "$((ln>8?ln-8:1)),$((ln+8))p" "$LOG"
             done
             exit 1

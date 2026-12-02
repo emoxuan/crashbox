@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import CrashBox
 
 /// 分享面板的配置
