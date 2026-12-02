@@ -499,14 +499,14 @@ struct ContentView: View {
         checkingUpdate = true
 
         // 打一条抓包日志，检查更新的请求和结果也能事后查
-        AppLog.i(.http, "checkUpdate: GET https://api.github.com/repos/\(Updater.repo)/releases")
+        AppLog.i(AppLog.Cat.http, "checkUpdate: GET https://api.github.com/repos/\(Updater.repo)/releases")
 
         Updater.shared.check { result in
             DispatchQueue.main.async {
                 checkingUpdate = false
                 switch result {
                 case .success(let info):
-                    AppLog.i(.http, "checkUpdate 成功: latest=\(info.latestVersion) tag=\(info.latestTag) newer=\(info.isNewer)")
+                    AppLog.i(AppLog.Cat.http, "checkUpdate 成功: latest=\(info.latestVersion) tag=\(info.latestTag) newer=\(info.isNewer)")
                     updateInfo = info
                     if info.isNewer {
                         notice = .update(
@@ -520,7 +520,7 @@ struct ContentView: View {
                             info: info)
                     }
                 case .failure(let e):
-                    AppLog.e(.http, "checkUpdate 失败: \(e.localizedDescription)")
+                    AppLog.e(AppLog.Cat.http, "checkUpdate 失败: \(e.localizedDescription)")
                     updateInfo = nil
                     notice = .plain(title: "检查失败",
                                     message: e.localizedDescription + "\n\n可以打开「关于 › 抓包日志」看这次请求的详情。")
@@ -564,14 +564,14 @@ struct ContentView: View {
     private func doExport(_ paths: [String]) {
         guard !paths.isEmpty else { return }
         SelfCrash.shared.breadcrumb("导出 \(paths.count) 个日志")
-        AppLog.i(.ui, "doExport: \(paths.count) 个")
+        AppLog.i(AppLog.Cat.ui, "doExport: \(paths.count) 个")
 
         do {
             let url = try CrashExporter.exportTarget(paths: paths)
-            AppLog.i(.ui, "doExport 打包完成: \(url.path)")
+            AppLog.i(AppLog.Cat.ui, "doExport 打包完成: \(url.path)")
             exportPayload = SharePayload(path: url.path)
         } catch {
-            AppLog.error(.ui, "doExport 失败", error)
+            AppLog.error(AppLog.Cat.ui, "doExport 失败", error)
             showNotice(title: "导出失败", message: error.localizedDescription)
         }
     }
