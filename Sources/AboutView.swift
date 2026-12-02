@@ -1,10 +1,54 @@
 import SwiftUI
 
 /// 关于页：版本号、检查更新、GitHub 入口
+///
+/// **检查更新的结果必须在这个 View 里弹。**
+///
+/// 之前是：按钮在这里，`checkUpdate()` 在外层 ContentView，
+/// 结果弹在外层挂的 `.alert` 上。
+/// 但 AboutView 是 ContentView 的 sheet —— sheet 盖着的时候
+/// 外层的 alert 弹不出来，用户点了按钮什么也看不到。
+///
+/// 所以整个「检查 → 弹结果」闭环都放在本 View 内。
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
-    let onCheckUpdate: () -> Void
-    let checking: Bool
+
+    /// 检查中（本地状态，不再由外部传）
+    @State private var checking = false
+
+    /// 结果提示（本地状态，弹在本 View 的 alert 上）
+    @State private var notice: Notice?
+
+    enum Notice: Identifiable {
+        case update(Updater.Info)
+        case plain(title: String, message: String)
+
+        var id: String {
+            switch self {
+            case .update(let i): return "u-\(i.latestTag)"
+            case .plain(let t, _): return "p-\(t)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .update(let i):
+                return i.isNewer ? "发现新版本 \(i.latestVersion)" : "已是最新"
+            case .plain(let t, _): return t
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .update(let i):
+                if i.isNewer {
+                    return "当前 \(Updater.currentVersion)，最新 \(i.latestVersion)。\n\n点「用 TrollStore 安装」会直接调起 TrollStore 覆盖安装，配置和数据不会丢。"
+                }
+                return "当前版本 \(Updater.currentVersion)（build \(Updater.currentBuild)）"
+            case .plain(_, let m): return m
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -33,7 +77,7 @@ struct AboutView: View {
                     LabeledContent("构建", value: Updater.currentBuild)
 
                     Button {
-                        onCheckUpdate()
+                        checkUpdate()
                     } label: {
                         HStack {
                             Image(systemName: checking
@@ -159,6 +203,72 @@ struct AboutView: View {
                     Button("关闭") { dismiss() }
                 }
             }
+            // 检查结果弹在**本 View** 上，不是外层 ContentView ——
+            // AboutView 是 sheet，外层的 alert 弹不出来
+            .alert(notice?.title ?? "", isPresented: Binding(
+                get: { notice != nil },
+                set: { if !$0 { notice = nil } }
+            )) {
+                if let n = notice {
+                    switch n {
+                    case .update(let info):
+                        if info.isNewer {
+                            Button("用 TrollStore 安装") { install(info) }
+                            Button("打开 Release 页面") {
+                                Updater.shared.openReleasePage(info.releasePage)
+                            }
+                            Button("以后再说", role: .cancel) {}
+                        } else {
+                            Button("好", role: .cancel) {}
+                        }
+                    case .plain:
+                        Button("好", role: .cancel) {}
+                    }
+                }
+            } message: {
+                Text(notice?.message ?? "")
+            }
+        }
+    }
+
+    // MARK: - 检查更新
+
+    private func checkUpdate() {
+        guard !checking else { return }
+        checking = true
+        AppLog.i(AppLog.Cat.http, "AboutView: 开始检查更新")
+
+        Updater.shared.check { result in
+            DispatchQueue.main.async {
+                checking = false
+                switch result {
+                case .success(let info):
+                    AppLog.i(AppLog.Cat.http,
+                             "AboutView: 成功 latest=\(info.latestVersion) newer=\(info.isNewer)")
+                    notice = .update(info)
+                case .failure(let e):
+                    AppLog.e(AppLog.Cat.http,
+                             "AboutView: 失败 \(e.localizedDescription)")
+                    notice = .plain(
+                        title: "检查失败",
+                        message: e.localizedDescription
+                            + "\n\n可以打开「诊断 › 抓包日志」看这次请求的详情。")
+                }
+            }
+        }
+    }
+
+    /// 点「用 TrollStore 安装」
+    private func install(_ info: Updater.Info) {
+        guard let ipa = info.ipaURL else {
+            Updater.shared.openReleasePage(info.releasePage)
+            return
+        }
+        if !Updater.shared.installWithTrollStore(ipaURL: ipa) {
+            notice = .plain(
+                title: "无法调起 TrollStore",
+                message: "可能是 TrollStore 里 URL Scheme 没开启，或重建图标缓存没做。已为你打开 Release 页面，可手动下载安装。")
+            Updater.shared.openReleasePage(info.releasePage)
         }
     }
 

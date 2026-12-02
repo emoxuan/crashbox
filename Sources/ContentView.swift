@@ -22,27 +22,25 @@ struct ContentView: View {
     @State private var showImported = false
     @State private var importedCount = 0
 
-    // 检查更新
-    @State private var checkingUpdate = false
-    @State private var updateInfo: Updater.Info?
-
     /// 统一提示通道
     ///
-    /// 之前并排挂了 3 个 .alert，SwiftUI 只认一个，更新结果一直被吞。
+    /// 之前并排挂了 3 个 .alert，SwiftUI 只认一个，提示会被吞。
     /// 现在全部走这一个。
     @State private var notice: Notice?
 
+    /// 外层（ContentView）只负责两件事的提示：
+    ///   - 首启检测到上次崩溃
+    ///   - 导出失败等即时错误
+    ///
+    /// **检查更新的结果不在这里** —— 它在 AboutView 内部闭环
+    /// （因为 AboutView 是 sheet，外层 alert 会被遮住）。
     enum Notice: Equatable {
-        // Equatable 需要 Info 也能比较；这里只比较 tag 就够
         case crashWarning
-        case update(title: String, message: String, info: Updater.Info?)
         case plain(title: String, message: String)
 
         static func == (a: Notice, b: Notice) -> Bool {
             switch (a, b) {
             case (.crashWarning, .crashWarning): return true
-            case let (.update(t1, m1, i1), .update(t2, m2, i2)):
-                return t1 == t2 && m1 == m2 && i1?.latestTag == i2?.latestTag
             case let (.plain(t1, m1), .plain(t2, m2)):
                 return t1 == t2 && m1 == m2
             default: return false
@@ -52,7 +50,6 @@ struct ContentView: View {
         var title: String {
             switch self {
             case .crashWarning: return "上次可能是崩溃退出"
-            case .update(let t, _, _): return t
             case .plain(let t, _): return t
             }
         }
@@ -61,7 +58,6 @@ struct ContentView: View {
             switch self {
             case .crashWarning:
                 return "CrashBox 上次没有正常结束。自身日志里能看到崩溃前的操作轨迹，配合系统崩溃日志一起看。"
-            case .update(_, let m, _): return m
             case .plain(_, let m): return m
             }
         }
@@ -142,12 +138,13 @@ struct ContentView: View {
                             Label("环境检查", systemImage: "stethoscope")
                         }
                         Button {
-                            checkUpdate()
+                            // 检查更新和它的结果提示都在 AboutView 里闭环。
+                            // 这里直接打开关于页 —— 否则结果 alert 会被
+                            // 即将盖上的 sheet 挡住（这也是原来的 bug 之一）。
+                            showAbout = true
                         } label: {
-                            Label(checkingUpdate ? "检查中…" : "检查更新",
-                                  systemImage: "arrow.triangle.2.circlepath")
+                            Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
                         }
-                        .disabled(checkingUpdate)
                         Button {
                             showStats = true
                         } label: {
@@ -192,16 +189,6 @@ struct ContentView: View {
                     case .crashWarning:
                         Button("查看自身日志") { showSelfLog = true }
                         Button("知道了", role: .cancel) {}
-                    case .update(_, _, let info):
-                        if let info, info.isNewer {
-                            Button("用 TrollStore 安装") { installUpdate(info) }
-                            Button("打开 Release 页面") {
-                                Updater.shared.openReleasePage(info.releasePage)
-                            }
-                            Button("以后再说", role: .cancel) {}
-                        } else {
-                            Button("好", role: .cancel) {}
-                        }
                     case .plain:
                         Button("好", role: .cancel) {}
                     }
@@ -223,7 +210,9 @@ struct ContentView: View {
                 EnvironmentView()
             }
             .sheet(isPresented: $showAbout) {
-                AboutView(onCheckUpdate: checkUpdate, checking: checkingUpdate)
+                // 检查更新的整个闭环在 AboutView 内部（它自带 alert）
+                // 这里传闭包的话，结果会弹在被 sheet 遮住的外层上，看不到
+                AboutView()
             }
             .sheet(isPresented: $showSelfLog) {
                 SelfLogView()
@@ -485,61 +474,12 @@ struct ContentView: View {
 
     // MARK: - 检查更新
 
-    private func checkUpdate() {
-        guard !checkingUpdate else { return }
-        SelfCrash.shared.breadcrumb("检查更新")
-        checkingUpdate = true
-
-        // 打一条抓包日志，检查更新的请求和结果也能事后查
-        AppLog.i(AppLog.Cat.http, "checkUpdate: GET https://api.github.com/repos/\(Updater.repo)/releases")
-
-        Updater.shared.check { result in
-            DispatchQueue.main.async {
-                checkingUpdate = false
-                switch result {
-                case .success(let info):
-                    AppLog.i(AppLog.Cat.http, "checkUpdate 成功: latest=\(info.latestVersion) tag=\(info.latestTag) newer=\(info.isNewer)")
-                    updateInfo = info
-                    if info.isNewer {
-                        notice = .update(
-                            title: "发现新版本 \(info.latestVersion)",
-                            message: "当前 \(Updater.currentVersion)，最新 \(info.latestVersion)。\n\n点「用 TrollStore 安装」会直接调起 TrollStore 覆盖安装，配置和数据不会丢。",
-                            info: info)
-                    } else {
-                        notice = .update(
-                            title: "已是最新",
-                            message: "当前版本 \(Updater.currentVersion)（build \(Updater.currentBuild)）",
-                            info: info)
-                    }
-                case .failure(let e):
-                    AppLog.e(AppLog.Cat.http, "checkUpdate 失败: \(e.localizedDescription)")
-                    updateInfo = nil
-                    notice = .plain(title: "检查失败",
-                                    message: e.localizedDescription + "\n\n可以打开「关于 › 抓包日志」看这次请求的详情。")
-                }
-            }
-        }
-    }
-
     // MARK: - 更新安装
 
     /// 点「用 TrollStore 安装」
     ///
     /// 成功调起就交给 TrollStore 处理；调不起来（没装、scheme 被关、
     /// 版本太老）就退回到打开 Release 页面，不让用户卡住。
-    private func installUpdate(_ info: Updater.Info) {
-        guard let ipa = info.ipaURL else {
-            Updater.shared.openReleasePage(info.releasePage)
-            return
-        }
-        if !Updater.shared.installWithTrollStore(ipaURL: ipa) {
-            notice = .plain(
-                title: "无法调起 TrollStore",
-                message: "可能是 TrollStore 里 URL Scheme 没开启，或重建图标缓存没做。已为你打开 Release 页面，可手动下载安装。")
-            Updater.shared.openReleasePage(info.releasePage)
-        }
-    }
-
     /// 首次出现：扫日志 + 检查上次是否崩溃
     private func onFirstAppear() {
         reload()
