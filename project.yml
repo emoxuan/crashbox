@@ -47,7 +47,7 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: CrashBox
-        CFBundleShortVersionString: "1.8.2"
+        CFBundleShortVersionString: "1.8.3"
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: ""
@@ -116,15 +116,50 @@ targets:
         # 导致 setAlternateIconName 报 "找不到图标"。
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.8.2"
+        MARKETING_VERSION: "1.8.3"
         CURRENT_PROJECT_VERSION: "1"
+
+  # 单元测试 target
+  #
+  # 为什么现在才加：前 8 个版本里 4 次靠猜修崩溃，全猜错。
+  # 根因是没有测试 —— 改完只能靠「装到设备上试」验证，
+  # 而 UI 相关的东西每次都试不出所以然。
+  #
+  # 这里只测**纯逻辑**（解析、比较、文件操作），
+  # UI 和网络不测（测了也是猜）。
+  #
+  # 用 hostApplication 挂到主 App 上：XcodeGen 会生成
+  # TEST_HOST + BUNDLE_LOADER，这样 @testable import CrashBox 能拿到
+  # internal 符号。SwiftUI App 也能这么挂，不会有 @main 冲突。
+  CrashBoxTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: CrashBox
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.emoxuan.crashbox.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        # TrollStore 的 App 没有正常签名，测试宿主用 ad-hoc 即可
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
 
 schemes:
   CrashBox:
     build:
       targets:
         CrashBox: all
+        CrashBoxTests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - CrashBoxTests
     archive:
       config: Release

@@ -70,6 +70,44 @@ jobs:
           echo "--- 已解析的包 ---"
           find "$HOME/Library/Developer/Xcode/DerivedData" -maxdepth 3 -type d -name checkouts 2>/dev/null | head -3 || true
 
+      # 单元测试跑在编译之前
+      #
+      # 为什么要加：1.7.2~1.8.1 连续 4 个版本靠猜修崩溃，全猜错。
+      # 根因就是没有任何自动化验证，改完只能装到设备上手工试。
+      #
+      # 只跑纯逻辑测试（解析/比较/文件操作），不跑 UI。
+      # 用 iPhone 模拟器 —— 测试目标不依赖真机能力。
+      - name: 单元测试
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/test.log"
+          set +e
+          xcodebuild test \
+            -project CrashBox.xcodeproj \
+            -scheme CrashBox \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 15,OS=latest' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RC" -ne 0 ]; then
+            echo "=========== 测试失败 ==========="
+            grep -E "error:|failed|XCTAssert" "$LOG" | head -30 | while IFS= read -r line; do
+              echo "::error::$(echo "$line" | sed 's/^ *//')"
+            done
+            # 把失败用例的上下文打出来
+            grep -n -E "error:|failed" "$LOG" | head -5 | while IFS=: read -r ln rest; do
+              sed -n "$((ln>8?ln-8:1)),$((ln+8))p" "$LOG"
+            done
+            exit 1
+          fi
+
+          echo "--- 测试通过 ---"
+          grep -E "Test Suite|Executed .* tests" "$LOG" | tail -20 || true
+
       - name: 编译
         run: |
           set -euo pipefail
