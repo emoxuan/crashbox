@@ -134,7 +134,9 @@ def main():
             print("已拉到 %s" % args.out)
         if args.latest:
             print()
-            run(["crash", "parse-latest"])
+            # 必须带 --match，否则 parse-latest 会解析「全局最新」的那份，
+            # 很可能是别的 App 的崩溃（实测拿到过 diagnosticd 的）
+            run(["crash", "parse-latest", "--match", "CrashBox"])
         else:
             run(["crash", "ls"])
         return 0
@@ -170,7 +172,8 @@ def main():
         print("\n检查是否产生新崩溃…")
         os.makedirs("crash-out", exist_ok=True)
         run(["crash", "pull", "crash-out", "--match", args.process], show=False)
-        run(["crash", "parse-latest"])
+        # 同上：parse-latest 必须带 --match
+        run(["crash", "parse-latest", "--match", args.process])
         return 0
 
     return 0
