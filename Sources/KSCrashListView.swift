@@ -11,7 +11,6 @@ struct KSCrashListView: View {
 
     @State private var reports: [CrashReporter.Summary] = []
     @State private var selected: CrashReporter.Summary?
-    @State private var exportURL: URL?
     @State private var confirmingClear = false
 
     var body: some View {
@@ -32,7 +31,7 @@ struct KSCrashListView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button {
-                            exportURL = makeExportFile()
+                            SharePresenter.present(items: [makeExportFile()])
                         } label: {
                             Label("导出全部", systemImage: "square.and.arrow.up")
                         }
@@ -57,14 +56,6 @@ struct KSCrashListView: View {
             }
             .sheet(item: $selected) { s in
                 KSCrashDetailView(summary: s)
-            }
-            .sheet(isPresented: Binding(
-                get: { exportURL != nil },
-                set: { if !$0 { exportURL = nil } }
-            )) {
-                if let u = exportURL {
-                    ActivityView(items: [u])
-                }
             }
             .confirmationDialog("清空所有 KSCrash 报告？", isPresented: $confirmingClear,
                                 titleVisibility: .visible) {
@@ -174,7 +165,6 @@ struct KSCrashDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
-    @State private var exportURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -188,18 +178,10 @@ struct KSCrashDetailView: View {
                     }
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button {
-                            exportURL = makeFile()
+                            SharePresenter.present(items: [makeFile()])
                         } label: {
                             Label("导出", systemImage: "square.and.arrow.up")
                         }
-                    }
-                }
-                .sheet(isPresented: Binding(
-                    get: { exportURL != nil },
-                    set: { if !$0 { exportURL = nil } }
-                )) {
-                    if let u = exportURL {
-                        ActivityView(items: [u])
                     }
                 }
                 .onAppear {

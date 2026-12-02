@@ -19,7 +19,6 @@ struct DetailView: View {
     }
 
     @State private var text: String = ""
-    @State private var showShare = false
     @State private var analysis: CrashAnalysis?
     @State private var showRaw = false
     @State private var loadFailed = false
@@ -48,7 +47,9 @@ struct DetailView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
                     Button {
-                        showShare = true
+                        // exportTarget 先拷到沙盒：原路径在系统目录，
+                        // 别的进程（预览扩展等）没 nosandbox 权限读不了。
+                        SharePresenter.present(items: [shareTarget()])
                     } label: {
                         Label("导出原始文件", systemImage: "square.and.arrow.up")
                     }
@@ -62,14 +63,6 @@ struct DetailView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-        }
-        .sheet(isPresented: $showShare) {
-            // 必须用 exportTarget 先拷到沙盒，不能直接分享原路径。
-            // 原路径在 /var/mobile/Library/Logs/CrashReporter，
-            // 只有本 App 因 nosandbox 权限能读；分享面板会把 URL 交给
-            // 别的进程（预览扩展等），它们读不到 —— iPad 上 popover
-            // 会先生成预览，一读就崩。
-            ActivityView(items: [shareTarget()])
         }
         .onAppear {
             let p = path

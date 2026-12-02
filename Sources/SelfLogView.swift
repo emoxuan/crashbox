@@ -11,7 +11,6 @@ struct SelfLogView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var lines: [String] = []
-    @State private var showShare = false
     @State private var confirmingClear = false
     @State private var sizeText = ""
 
@@ -33,7 +32,9 @@ struct SelfLogView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button {
-                            showShare = true
+                            // 自身日志在 Documents 里可读，但仍拷一份再分享，
+                            // 统一行为、避免以后换存储位置踩坑
+                            SharePresenter.present(items: [shareTarget()])
                         } label: {
                             Label("导出文件", systemImage: "square.and.arrow.up")
                         }
@@ -52,11 +53,6 @@ struct SelfLogView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-            }
-            .sheet(isPresented: $showShare) {
-                // 自身日志在 App 自己的 Documents 里，本来就可读，
-                // 但为了统一（也避免以后换存储位置踩坑），仍然拷一份再分享
-                ActivityView(items: [shareTarget()])
             }
             .confirmationDialog("清空自身日志？", isPresented: $confirmingClear,
                                 titleVisibility: .visible) {

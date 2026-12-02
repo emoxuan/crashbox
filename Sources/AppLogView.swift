@@ -12,7 +12,6 @@ struct AppLogView: View {
     @State private var filter = 0
     @State private var snapshot = ""
     @State private var timer: Timer?
-    @State private var exportURL: URL?
     @State private var confirmingClear = false
 
     private let filters = ["全部", "警告+错误", "只看错误", "网络"]
@@ -51,7 +50,7 @@ struct AppLogView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button {
-                            exportURL = makeExportFile()
+                            SharePresenter.present(items: [makeExportFile()])
                         } label: {
                             Label("导出文件", systemImage: "square.and.arrow.up")
                         }
@@ -63,14 +62,6 @@ struct AppLogView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                }
-            }
-            .sheet(isPresented: Binding(
-                get: { exportURL != nil },
-                set: { if !$0 { exportURL = nil } }
-            )) {
-                if let u = exportURL {
-                    ActivityView(items: [u])
                 }
             }
             .confirmationDialog("清空抓包日志？", isPresented: $confirmingClear,

@@ -7,7 +7,6 @@ struct ContentView: View {
     @State private var loading = true
     @State private var search = ""
     @State private var selectedApp: String? = nil
-    @State private var showShare: SharePayload? = nil
     @State private var showEnv = false
     @State private var showAbout = false
     @State private var showSelfLog = false
@@ -15,7 +14,6 @@ struct ContentView: View {
     // 多选（批量导出 / 批量删除）
     @State private var selectMode = false
     @State private var selected = Set<String>()
-    @State private var exportPayload: SharePayload? = nil
     @State private var confirmingBatchDelete = false
 
     // 时间筛选 / 统计 / 导入
@@ -177,20 +175,14 @@ struct ContentView: View {
                     }
                 }
             }
-            .sheet(item: $showShare) { p in
-                ActivityView(items: [URL(fileURLWithPath: p.path)])
-            }
-            .sheet(item: $exportPayload) { p in
-                ActivityView(items: [URL(fileURLWithPath: p.path)])
-            }
-            // 统一成一个 alert
+            // 不再用 .sheet 包 UIActivityViewController
             //
-            // 之前这里并排挂了 3 个 .alert（导出失败 / 崩溃提醒 / 更新结果）。
-            // SwiftUI 在同一个视图上只保证**一个** alert 生效，
-            // 后挂的会顶掉先挂的 —— 所以「检查更新」的结果一直不弹，
-            // 用户只看到按钮变回原样，没有任何提示。
+            // 那是 1.7.2~1.8.0 的做法，「导出啥都崩」就是它引起的：
+            // SwiftUI 先 sheet 呈现容器 VC，容器再 present 分享面板，
+            // 两层转场状态机打架。详见 SharePresenter.swift 顶部注释。
             //
-            // 改成单一 alert + Notice 枚举驱动，三种情况共用一个通道。
+            // 现在直接调 SharePresenter 从最顶层 VC 呈现，
+            // SwiftUI 不参与呈现栈。
             .alert(notice?.title ?? "", isPresented: Binding(
                 get: { notice != nil },
                 set: { if !$0 { notice = nil } }
@@ -319,7 +311,7 @@ struct ContentView: View {
                                 Label("删除", systemImage: "trash")
                             }
                             Button {
-                                showShare = SharePayload(path: e.path)
+                                doShareSingle(e.path)
                             } label: {
                                 Label("导出", systemImage: "square.and.arrow.up")
                             }
@@ -569,9 +561,24 @@ struct ContentView: View {
         do {
             let url = try CrashExporter.exportTarget(paths: paths)
             AppLog.i(AppLog.Cat.ui, "doExport 打包完成: \(url.path)")
-            exportPayload = SharePayload(path: url.path)
+            // 直接呈现，不再走 @State + sheet
+            SharePresenter.present(items: [url])
         } catch {
             AppLog.error(AppLog.Cat.ui, "doExport 失败", error)
+            showNotice(title: "导出失败", message: error.localizedDescription)
+        }
+    }
+
+    /// 单条导出（列表里的滑动按钮）
+    private func doShareSingle(_ path: String) {
+        SelfCrash.shared.breadcrumb("导出单条")
+        AppLog.i(AppLog.Cat.ui, "doShareSingle: \(path)")
+        do {
+            let url = try CrashExporter.exportTarget(paths: [path])
+            AppLog.i(AppLog.Cat.ui, "单条导出就绪: \(url.path)")
+            SharePresenter.present(items: [url])
+        } catch {
+            AppLog.error(AppLog.Cat.ui, "单条导出失败", error)
             showNotice(title: "导出失败", message: error.localizedDescription)
         }
     }
@@ -799,98 +806,5 @@ struct EnvironmentView: View {
             "「重复」表示两个路径指向同一目录（/var 是 /private/var 的符号链接），不是两份数据。",
             "共找到 \(total) 个崩溃日志文件。",
         ].joined(separator: "\n")
-    }
-}
-
-// MARK: - 辅助
-
-struct SharePayload: Identifiable {
-    let id = UUID()
-    let path: String
-}
-
-/// 包一层 UIActivityViewController
-///
-/// 呈现系统分享面板
-///
-/// **iPad 上必须给 popover 一个有效锚点**，否则一呈现就抛：
-///   UIPopoverPresentationController should have a non-nil sourceView
-///   or barButtonItem set before the presentation occurs.
-///
-/// 关键：不能在 makeUIViewController 里就设 sourceView = vc.view。
-/// 那一刻 view 还没参与布局，bounds 是 .zero，
-/// 零尺寸锚点在某些 iOS 版本上仍会抛同样的异常。
-///
-/// 正确做法：容器控制器在 viewDidAppear（此时已有真实 bounds）
-/// 自己 present 分享面板，锚点用容器 view 的实际矩形。
-struct ActivityView: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> Container {
-        let c = Container()
-        c.items = items
-        return c
-    }
-
-    func updateUIViewController(_ c: Container, context: Context) {
-        // items 变了（比如连续导出不同的文件）要重新弹
-        if c.items.count != items.count {
-            c.items = items
-            c.hasPresented = false
-            c.tryPresent()
-        }
-    }
-
-    final class Container: UIViewController {
-        var items: [Any] = []
-        var hasPresented = false
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            tryPresent()
-        }
-
-        override func viewDidLayoutSubviews() {
-            super.viewDidLayoutSubviews()
-            // 首帧布局完成后也可能还没到 viewDidAppear，
-            // 这里补一次，但只在有真实尺寸时才做
-            if view.bounds.width > 1, view.bounds.height > 1 {
-                tryPresent()
-            }
-        }
-
-        func tryPresent() {
-            guard !hasPresented, !items.isEmpty else { return }
-            // 没有真实尺寸就再等等，别用 .zero 去当锚点
-            guard view.bounds.width > 1, view.bounds.height > 1 else { return }
-            guard presentedViewController == nil else { return }
-
-            hasPresented = true
-
-            let vc = UIActivityViewController(activityItems: items,
-                                              applicationActivities: nil)
-
-            if let pop = vc.popoverPresentationController {
-                pop.sourceView = view
-                // 屏幕中心偏下，比贴边自然；宽高给 1 避免退化成零尺寸
-                pop.sourceRect = CGRect(x: view.bounds.midX,
-                                        y: view.bounds.midY,
-                                        width: 1, height: 1)
-                pop.permittedArrowDirections = []
-                pop.delegate = self
-            }
-
-            present(vc, animated: true)
-        }
-    }
-}
-
-extension ActivityView.Container: UIPopoverPresentationControllerDelegate {
-    // 点空白处关闭 popover 时，把容器也清掉，
-    // 否则 SwiftUI 的 sheet binding 还以为是显示状态
-    func popoverPresentationControllerDidDismissPopover(
-        _ popoverPresentationController: UIPopoverPresentationController) {
-        hasPresented = false
-        dismiss(animated: false)
     }
 }
