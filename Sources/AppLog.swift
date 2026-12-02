@@ -80,18 +80,38 @@ enum AppLog {
         lock.unlock()
     }
 
+    /// 写一条日志到文件
+    ///
+    /// **必须 fsync**。`FileHandle.write` 只是写进内核页缓存，
+    /// 进程被 SIGSEGV / SIGKILL 杀掉时，页缓存里还没落盘的部分直接丢 ——
+    /// 恰恰是「崩溃前最后几行」这种最需要的内容。
+    ///
+    /// 实测：不加 fsync 时，崩溃前那条日志经常不在文件里，
+    /// 抓到的是崩溃前好几次操作的内容，看不出问题出在哪一步。
+    ///
+    /// 代价：每条一次 fsync，比纯写慢。但日志量小（一次操作几十行），
+    /// 相对崩溃时丢线索的代价，这点开销值得。
     private static func appendToFile(_ s: String) {
         guard let data = (s + "\n").data(using: .utf8) else { return }
         let url = fileURL
 
         if !FileManager.default.fileExists(atPath: url.path) {
-            try? data.write(to: url)
+            // 首次创建也要走 fsync 路径，不能直接用 Data.write
+            guard let h = try? FileHandle(forWritingTo:
+                { FileManager.default.createFile(atPath: url.path, contents: nil)
+                  return url }()) else { return }
+            defer { try? h.close() }
+            try? h.write(contentsOf: data)
+            try? h.synchronize()
             return
         }
+
         guard let h = try? FileHandle(forWritingTo: url) else { return }
         defer { try? h.close() }
         _ = try? h.seekToEnd()
         try? h.write(contentsOf: data)
+        // 关键：强制刷盘
+        try? h.synchronize()
     }
 
     // MARK: - 读

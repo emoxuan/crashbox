@@ -134,8 +134,23 @@ final class SelfCrash {
 
         breadcrumb("\(Self.launchMarker) v\(Self.appVersion)(\(Self.appBuild)) ——")
         breadcrumb(Self.deviceSummary)
+
+        // 把「上次崩溃」也写进 AppLog，这样抓包日志页里能看到崩溃这件事
+        //
+        // 两套日志分工：
+        //   SelfCrash  崩溃现场（信号处理器写，async-signal-safe）
+        //   AppLog     操作和网络事件（普通代码写，有级别分类）
+        // 但用户打开「抓包日志」时，最想先看到的是「上次崩了没、什么信号」。
+        // 不转写过去，抓包页里就只有一堆正常操作，看起来像「什么都没抓到」。
+        AppLog.i(AppLog.Cat.life,
+                 "启动 v\(Self.appVersion)(\(Self.appBuild))  \(Self.deviceSummary)")
+
         if let s = previousSignal {
             breadcrumb("⚠️ 上次被 signal=\(s) 终止")
+            AppLog.e(AppLog.Cat.life,
+                     "⚠️ 上次进程被 signal=\(s) 终止（selfcrash.log 有崩溃前的操作轨迹）")
+        } else {
+            AppLog.i(AppLog.Cat.life, "上次正常结束")
         }
     }
 
