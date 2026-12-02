@@ -81,12 +81,30 @@ jobs:
         run: |
           set -euo pipefail
           LOG="$RUNNER_TEMP/test.log"
+
+          # 不要写死模拟器机型
+          # macos-26 runner 上没有 iPhone 15（只有 16e/17/17 Pro），
+          # 写死 name 会直接报 Unable to find a device matching...
+          # 而且 runner 镜像随时换机型，写死就是定时炸弹。
+          #
+          # 从 -showdestinations 里动态挑第一个可用的 iPhone 模拟器
+          DEST=$(xcodebuild -project CrashBox.xcodeproj -scheme CrashBox \
+                   -showdestinations 2>/dev/null \
+                 | grep -o 'platform:iOS Simulator, id:[^,}]*' \
+                 | head -1 | sed 's/platform:iOS Simulator, id://' | tr -d ' ')
+          if [ -z "$DEST" ]; then
+            echo "::error::找不到任何 iOS 模拟器"
+            xcodebuild -project CrashBox.xcodeproj -scheme CrashBox -showdestinations || true
+            exit 1
+          fi
+          echo "使用的模拟器 id: $DEST"
+
           set +e
           xcodebuild test \
             -project CrashBox.xcodeproj \
             -scheme CrashBox \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 15,OS=latest' \
+            -destination "platform=iOS Simulator,id=$DEST" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee "$LOG"
